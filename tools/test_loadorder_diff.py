@@ -151,6 +151,16 @@ class OwnerTests(unittest.TestCase):
         attach_owners(rows, old, new)
         self.assertEqual(rows[0].owner.mod, "Gone")
         self.assertEqual(rows[0].owner.section, "---- OLD ----")
+        self.assertIsNone(rows[0].owner.old_version)
+        self.assertIsNone(rows[0].owner.new_version)
+
+    def test_unmatched_new_only_owner_has_no_versions(self):
+        new = [_mod("Fresh", ["Fresh.esp"], version="3.0")]
+        rows = [_row("Fresh.esp", "inserted")]
+        attach_owners(rows, [], new)
+        self.assertEqual(rows[0].owner.mod, "Fresh")
+        self.assertIsNone(rows[0].owner.old_version)
+        self.assertIsNone(rows[0].owner.new_version)
 
     def test_unowned_plugin_goes_to_base_game_section(self):
         rows = [_row("Skyrim.esm", "same")]

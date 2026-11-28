@@ -268,9 +268,10 @@ def attach_owners(rows, old_data, new_data, min_confidence=0.80, progress=None):
             continue
         other = (old_to_new if in_old else new_to_old).get(id(mod))
         old_mod, new_mod = (mod, other) if in_old else (other, mod)
+        paired = other is not None
         row.owner = Owner(
             mod.get("modName"),
             mod.get("separatorName") or UNOWNED_SECTION,
-            get_version(old_mod) if old_mod else None,
-            get_version(new_mod) if new_mod else None,
+            get_version(old_mod) if paired else None,
+            get_version(new_mod) if paired else None,
         )
