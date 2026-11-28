@@ -264,7 +264,7 @@ and a pull request appears with the reports and a `CHANGELOG.md` entry skeleton.
 ```
 <your modlist repo>/
 ├── lists/                  # one modlist, one export per release (see naming below)
-├── changelog/v<ver>/       # written by the action: changelog.md, diff.html, coverage.html
+├── changelog/v<ver>/       # written by the action: changelog.md, diff.html, coverage.html, loadorder.html (if load-order sidecars exist)
 ├── loadorder/v<ver>/       # optional, maintained by hand; linked from the entry when present
 └── CHANGELOG.md            # "## Contents" list + one "## Version X.Y.Z" section per release
 ```

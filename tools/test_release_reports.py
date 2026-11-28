@@ -197,6 +197,65 @@ class GenerateTests(unittest.TestCase):
                 self.assertEqual(_read(os.path.join(self.out, name)), text)
 
 
+class LoadorderReportTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.lists = os.path.join(self.tmp.name, "lists")
+        os.makedirs(self.lists)
+        self.old = shutil.copy(EX_OLD, self.lists)
+        self.new = shutil.copy(EX_NEW, self.lists)
+        self.out = os.path.join(self.tmp.name, "changelog", "v1.1")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _sidecar(self, json_path, text="Skyrim.esm\nUpdate.esm\n"):
+        path = os.path.splitext(json_path)[0] + ".loadorder.txt"
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+
+    def test_loadorder_report_written_when_both_sidecars_exist(self):
+        self._sidecar(self.old)
+        self._sidecar(self.new, "Skyrim.esm\nUpdate.esm\nNew.esp\n")
+        texts = rr.generate_reports(self.old, self.new, self.out)
+        self.assertIn("loadorder.html", texts)
+        self.assertEqual(
+            sorted(os.listdir(self.out)),
+            ["changelog.md", "coverage.html", "diff.html", "loadorder.html"])
+        self.assertEqual(_read(os.path.join(self.out, "loadorder.html")),
+                         texts["loadorder.html"])
+        self.assertIn("New.esp", texts["loadorder.html"])
+
+    def test_loadorder_skipped_when_a_sidecar_is_missing_others_unchanged(self):
+        self._sidecar(self.old)
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            texts = rr.generate_reports(self.old, self.new, self.out)
+        self.assertEqual(set(texts), {"changelog.md", "coverage.html", "diff.html"})
+        self.assertEqual(
+            sorted(os.listdir(self.out)),
+            ["changelog.md", "coverage.html", "diff.html"])
+        self.assertIn("Skipping loadorder.html: no load order for Example List 1.1",
+                      buf.getvalue())
+
+    def test_render_entry_links_loadorder_report_only_when_generated(self):
+        line = ("- [Load order diff](https://x.github.io/r/changelog/v1.7.0/"
+                "loadorder.html) — plugin load-order changes")
+        without = rr.render_entry("1.7.0", COUNTS_170, "https://x.github.io/r/", False)
+        self.assertNotIn("loadorder.html", without)
+        with_report = rr.render_entry(
+            "1.7.0", COUNTS_170, "https://x.github.io/r/", False,
+            has_loadorder_report=True)
+        self.assertIn(line + "\n", with_report)
+        both = rr.render_entry("1.7.0", COUNTS_170, "https://x.github.io/r/", True,
+                               has_loadorder_report=True).split("\n")
+        self.assertEqual(both.index(line) + 1,
+                         next(i for i, l in enumerate(both)
+                              if l.startswith("- [Load order](")))
+
+
 class ChangelogTests(unittest.TestCase):
     def test_parse_counts(self):
         self.assertEqual(rr.parse_counts(GEN_CHANGELOG),

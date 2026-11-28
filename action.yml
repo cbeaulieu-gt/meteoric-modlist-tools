@@ -76,6 +76,7 @@ runs:
         - \`changelog.md\` — full added/removed/updated lists
         - \`diff.html\` — side-by-side modlist diff (renders via GitHub Pages)
         - \`coverage.html\` — coverage report (renders via GitHub Pages)
+        - \`loadorder.html\` — plugin load-order diff, when both lists have a \`.loadorder.txt\` (renders via GitHub Pages)
 
         \`$CHANGELOG_FILE\` has a new **Version $VERSION** section. Before merging, fill in:
         - [ ] the save-safety line (\`<!-- TODO: save-safe … -->\`)
