@@ -129,5 +129,23 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn(">---- Extras ----<", view)  # band text is decoration-free
 
 
+class SectionBandTests(unittest.TestCase):
+    def test_case_variant_sections_share_one_band_first_spelling(self):
+        old = [_mod("Mod A", ["A.esp"], section="Core"),
+               _mod("Mod Gone", ["Gone.esp"], section="CORE")]
+        new = [_mod("Mod A", ["A.esp"], section="Core")]
+        out = generate(old, new, "o", "n", ["A.esp", "Gone.esp"], ["A.esp"])
+        view = _view(out, "view-a")
+        self.assertEqual(len(re.findall(r'<tr class="sec', view)), 1)
+        self.assertIn(">Core<", view)
+        self.assertNotIn(">CORE<", view)
+
+    def test_unowned_plugin_has_empty_mod_and_unowned_band(self):
+        out = generate([], [], "o", "n", ["Skyrim.esm"], ["Skyrim.esm"])
+        view = _view(out, "view-a")
+        self.assertIn('data-mod=""', view)
+        self.assertIn(">Base game / unowned<", view)
+
+
 if __name__ == "__main__":
     unittest.main()

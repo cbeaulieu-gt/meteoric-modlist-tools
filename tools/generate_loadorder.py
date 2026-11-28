@@ -8,7 +8,7 @@ from html import escape
 from typing import Optional
 
 from loadorder_diff import align_side_by_side, attach_owners, diff_load_order
-from modlist_utils import is_major_separator, major_display_name
+from modlist_utils import is_major_separator, major_display_name, name_key
 
 STATUSES = ("inserted", "moved", "removed", "same")
 STAT_LABELS = {"inserted": "Inserted", "moved": "Moved",
@@ -152,9 +152,9 @@ def _render_view_a(rows, active):
     current = object()
     for row in rows:
         section = row.owner.section
-        if section != current:
+        if name_key(section) != current:
             out.append(_band(section, 4))
-            current = section
+            current = name_key(section)
         index = row.new_index if row.new_index is not None else row.old_index
         out.append(
             '<tr class="st-%s" %s><td class="idx">%d</td>'
