@@ -23,7 +23,7 @@ exporter plugin in this repo. The load-order report also needs each list's `load
 
 Two ways: the Python scripts you run from a terminal — the terminal commands below are the
 actual entry point, not a placeholder for one — or the **Modlist Compare** MO2 plugin, which
-exports your active modlist and generates the same three reports from inside MO2 (see its
+exports your active modlist and generates the same reports from inside MO2 (see its
 [README](mo2-plugins/modlist_compare/README.md)). If you use Claude Code, two slash commands
 (`/regenerate` and `/serve-coverage`) already ship in `.claude/commands/` and wrap the scripts
 for you; see [Claude Code slash commands](#claude-code-slash-commands) below. Still planned:
@@ -67,7 +67,7 @@ open that one now to see the format without running anything.
 **1. Install the Modlist Compare plugin.** Build it with `python tools/package_plugin.py` and
 unzip the resulting `dist/modlist-compare-<version>.zip` into your MO2 installation's `plugins/`
 folder, then restart MO2 and use Tools → Modlist Compare → Export Modlist to JSON. (The same
-submenu's *Generate Reports…* entry runs the three reports below without leaving MO2 — see the
+submenu's *Generate Reports…* entry runs the reports below without leaving MO2 — see the
 [plugin README](mo2-plugins/modlist_compare/README.md).) See the
 [format specification](mo2-plugins/modlist_compare/FORMAT_SPECIFICATION.md) for what gets
 captured.
@@ -90,7 +90,7 @@ no server required:
 - [Load order](<examples/reports/Example List 1.1/Example List 1.0.loadorder.html>) —
   plugins inserted, moved, and removed between the two example lists.
 
-## The three tools
+## The tools
 
 Each tool takes two JSON modlist exports and an optional `-o/--output`. `-o` accepts either
 an explicit file path (written as-is) or a directory — pointed at a directory, the report is
@@ -153,7 +153,7 @@ no ignore file, so nothing is ignored yet. Point `-o` at `examples/reports/` ins
 
 Generates a self-contained HTML file showing both lists' full mod ordering side by side,
 aligned by matched mods and sections, with **move detection** across sections (this is the
-one tool of the three that reports moves).
+one tool that reports mod moves).
 
 ```bash
 python tools/generate_diff.py OLD.json NEW.json -o output/
@@ -183,8 +183,8 @@ order, which decides conflict winners). Each list needs a `loadorder.txt` sideca
 JSON, named after it: `My List 1.0.json` → `My List 1.0.loadorder.txt`. Get it by copying
 `loadorder.txt` from the MO2 profile folder, or let the plugin's export write it (see its
 [README](mo2-plugins/modlist_compare/README.md)). An optional `My List 1.0.plugins.txt` (the
-profile's `plugins.txt`, `*` = active) enables the **Active only** filter; without it on both
-sides that filter is disabled.
+profile's `plugins.txt`, `*` = active) enables the **Active only** filter; the filter is
+disabled unless both lists have a `plugins.txt`.
 
 ```bash
 python tools/generate_loadorder.py OLD.json NEW.json -o output/
@@ -203,7 +203,9 @@ insertion, both showing the same owning mod. Every row names the mod that ships 
 Two views, switchable in the page: **merged** (new order, removed plugins as ghost rows) and
 **side by side** (old | new). **Filters** act on both: change-type chips with counts, section,
 mod, plugin type (`.esm` / `.esp` / `.esl`), active only, context rows, and a text search;
-unchanged runs fold into "… N unchanged plugins …".
+unchanged runs fold into "… N unchanged plugins …". Context rows only apply when browsing
+changes: once a search, section, mod, type, or active filter is set (or every change chip is off),
+unchanged plugins show exactly when they match the filters.
 
 A missing `.loadorder.txt` makes the CLI exit `1` naming the file; `regenerate.py` skips that
 report with a warning; the [GitHub Action](#github-action) skips `loadorder.html`.
@@ -298,7 +300,7 @@ Reports run in a rolling parallel pool (`-j/--jobs` to cap it, `-j 1` for sequen
 
 ## GitHub Action
 
-Modlist repos can run the three generators automatically: commit a new export to `lists/`
+Modlist repos can run the report generators automatically: commit a new export to `lists/`
 and a pull request appears with the reports and a `CHANGELOG.md` entry skeleton.
 
 ```

@@ -5,6 +5,8 @@ import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -226,6 +228,23 @@ class FilterBarTests(unittest.TestCase):
     def test_context_clamped_to_control_range(self):
         self.assertIn('<option value="10" selected>', _render(context=99))
         self.assertIn('<option value="0" selected>', _render(context=-3))
+
+    def test_script_has_filter_mode_branch_for_unchanged_rows(self):
+        # Marker for the rule: with a filter set or no change chip on, unchanged
+        # cells follow passes() instead of the context-distance rule.
+        script = generate_loadorder.SCRIPT
+        self.assertIn("FILTER-MODE", script)
+        self.assertIn("chips.same && (plain ? passes(c) : dist[k] <= ctx)", script)
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_script_is_syntactically_valid_javascript(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "script.js")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(generate_loadorder.SCRIPT)
+            proc = subprocess.run(["node", "--check", path],
+                                  capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_script_is_self_contained(self):
         out = _render()

@@ -176,10 +176,16 @@ tr.fold:hover td { color: #cbd5e1; }
     for (i = units.length - 1, d = Infinity; i >= 0; i--) {
       d = units[i].changed ? 0 : d + 1; dist[i] = Math.min(dist[i], d);
     }
+    // FILTER-MODE: with a search/section/mod/type/active filter set, or with
+    // no change chip on, unchanged cells show iff they pass the filters (no
+    // context window around changes); otherwise they show as context.
+    var plain = !!($('f-section').value || $('f-mod').value || $('f-type').value ||
+        $('f-active').checked || $('f-search').value.trim() ||
+        !(chips.inserted || chips.moved || chips.removed));
     units.forEach(function (u, k) {
       u.cells.forEach(function (c) {
         var vis = c.dataset.status === 'same'
-          ? chips.same && dist[k] <= ctx : passes(c);
+          ? chips.same && (plain ? passes(c) : dist[k] <= ctx) : passes(c);
         c.classList.toggle('dim', !vis);
         u.shown = u.shown || vis;
       });
