@@ -1,10 +1,13 @@
 """Tests for release_reports.py — the per-release report + CHANGELOG stub tool."""
 
+import contextlib
+import io
 import json
 import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 import generate_changelog
 import generate_coverage
@@ -234,19 +237,49 @@ class LoadorderReportTests(unittest.TestCase):
                          texts["loadorder.html"])
         self.assertIn("New.esp", texts["loadorder.html"])
 
-    def test_loadorder_skipped_when_a_sidecar_is_missing_others_unchanged(self):
-        self._sidecar(self.old)
-        import contextlib
-        import io
+    def _generate_capturing(self):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             texts = rr.generate_reports(self.old, self.new, self.out)
+        return texts, buf.getvalue()
+
+    def test_loadorder_skipped_when_a_sidecar_is_missing_others_unchanged(self):
+        self._sidecar(self.old)
+        texts, out = self._generate_capturing()
         self.assertEqual(set(texts), {"changelog.md", "coverage.html", "diff.html"})
         self.assertEqual(
             sorted(os.listdir(self.out)),
             ["changelog.md", "coverage.html", "diff.html"])
         self.assertIn("Skipping loadorder.html: no load order for Example List 1.1",
-                      buf.getvalue())
+                      out)
+
+    def test_loadorder_skipped_when_the_old_sidecar_is_missing(self):
+        self._sidecar(self.new)
+        texts, out = self._generate_capturing()
+        self.assertNotIn("loadorder.html", texts)
+        self.assertNotIn("loadorder.html", os.listdir(self.out))
+        self.assertIn("Skipping loadorder.html: no load order for Example List 1.0",
+                      out)
+
+    def test_loadorder_failure_does_not_abort_required_reports(self):
+        self._sidecar(self.old)
+        self._sidecar(self.new)
+        with mock.patch.object(rr.generate_loadorder, "generate",
+                               side_effect=RuntimeError("boom")):
+            texts, out = self._generate_capturing()
+        self.assertEqual(set(texts), {"changelog.md", "coverage.html", "diff.html"})
+        self.assertEqual(
+            sorted(os.listdir(self.out)),
+            ["changelog.md", "coverage.html", "diff.html"])
+        self.assertIn("Skipping loadorder.html: boom", out)
+
+    def test_stale_loadorder_report_removed_when_not_generated(self):
+        os.makedirs(self.out)
+        stale = os.path.join(self.out, "loadorder.html")
+        with open(stale, "w", encoding="utf-8") as f:
+            f.write("stale")
+        self._generate_capturing()  # no sidecars -> report skipped
+        self.assertFalse(os.path.exists(stale))
 
     def test_render_entry_links_loadorder_report_only_when_generated(self):
         line = ("- [Load order diff](https://x.github.io/r/changelog/v1.7.0/"

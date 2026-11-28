@@ -130,14 +130,23 @@ def generate_reports(old_path, new_path, out_dir, min_confidence=0.80):
         "coverage.html": generate_coverage.generate(
             old_data, new_data, old_name, new_name, min_confidence=min_confidence),
     }
-    loadorder = _loadorder_report(old_path, new_path, old_data, new_data,
-                                  old_name, new_name, min_confidence)
+    # The load-order report is optional: any failure skips it rather than
+    # aborting the three required reports.
+    try:
+        loadorder = _loadorder_report(old_path, new_path, old_data, new_data,
+                                      old_name, new_name, min_confidence)
+    except Exception as e:
+        print(f"Skipping loadorder.html: {e}")
+        loadorder = None
     if loadorder is not None:
         texts["loadorder.html"] = loadorder
     os.makedirs(out_dir, exist_ok=True)
     for name in REPORT_NAMES:
+        path = os.path.join(out_dir, name)
         if name in texts:
-            _write(os.path.join(out_dir, name), texts[name])
+            _write(path, texts[name])
+        elif os.path.exists(path):
+            os.remove(path)  # stale copy from an earlier --force run
     return texts
 
 
