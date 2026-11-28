@@ -294,8 +294,8 @@ text files next to it, named after the JSON with its `.json` extension replaced:
 
 | File | Content | Needed by the load-order report |
 |---|---|---|
-| `<name>.loadorder.txt` | MO2 profile's `loadorder.txt`, copied verbatim | Required |
-| `<name>.plugins.txt` | MO2 profile's `plugins.txt`, copied verbatim; `*` prefix = active | Optional (enables "Active only") |
+| `<name>.loadorder.txt` | MO2 profile's `loadorder.txt` (same content) | Required |
+| `<name>.plugins.txt` | MO2 profile's `plugins.txt` (same content); `*` prefix = active | Optional (enables "Active only") |
 
 Example: `Meteoric 0.1.0.json` → `Meteoric 0.1.0.loadorder.txt`, `Meteoric 0.1.0.plugins.txt`.
 
@@ -304,7 +304,11 @@ ignored, names are compared case-insensitively, and files are read as UTF-8 (BOM
 a cp1252 fallback. The *Export Modlist to JSON* tool writes both files, and *Generate Reports…*
 writes them with **Save profile exports as JSON**; otherwise copy them from the profile folder by
 hand. `generate_loadorder.py`, `regenerate.py`, and the release action find them by this naming
-alone; a missing `.loadorder.txt` means no load-order report for that pair.
+alone; a missing `.loadorder.txt` means no load-order report for that pair. *Export Modlist to
+JSON* copies the profile files byte-for-byte, whereas *Generate Reports…* saves their decoded text
+as UTF-8 (same content, BOM dropped). Existing sidecars are never deleted: a profile with
+`loadorder.txt` but no `plugins.txt` leaves an old `<name>.plugins.txt` in place, and "Active only"
+would then use that stale activation data.
 
 ## Generating This Format
 

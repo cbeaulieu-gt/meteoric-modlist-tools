@@ -467,6 +467,45 @@ class TestExportLoadorderSidecars(unittest.TestCase):
             )
             self.assertEqual(sorted(os.listdir(tmp)), ["profile"])
 
+    def test_existing_sidecars_untouched_when_profile_lacks_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prof = self._profile(tmp, loadorder=None, plugins=None)
+            json_path = os.path.join(tmp, "List.json")
+            lo = os.path.join(tmp, "List.loadorder.txt")
+            pl = os.path.join(tmp, "List.plugins.txt")
+            for path, data in ((lo, b"old order\n"), (pl, b"*old\n")):
+                with open(path, "wb") as f:
+                    f.write(data)
+            self.assertEqual(
+                exporter_core.export_loadorder_sidecars(prof, json_path), []
+            )
+            self.assertEqual(self._read(lo), b"old order\n")
+            self.assertEqual(self._read(pl), b"*old\n")
+
+    def test_stale_plugins_sidecar_kept_when_only_plugins_txt_is_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prof = self._profile(tmp, plugins=None)
+            json_path = os.path.join(tmp, "List.json")
+            pl = os.path.join(tmp, "List.plugins.txt")
+            with open(pl, "wb") as f:
+                f.write(b"*stale\n")
+            written = exporter_core.export_loadorder_sidecars(prof, json_path)
+            self.assertEqual(written, [os.path.join(tmp, "List.loadorder.txt")])
+            self.assertEqual(self._read(pl), b"*stale\n")
+
+    def test_existing_sidecars_overwritten_when_sources_exist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prof = self._profile(tmp)
+            json_path = os.path.join(tmp, "List.json")
+            lo = os.path.join(tmp, "List.loadorder.txt")
+            pl = os.path.join(tmp, "List.plugins.txt")
+            for path in (lo, pl):
+                with open(path, "wb") as f:
+                    f.write(b"old\n")
+            exporter_core.export_loadorder_sidecars(prof, json_path)
+            self.assertEqual(self._read(lo), b"*A.esp\r\n*B.esp\r\n")
+            self.assertEqual(self._read(pl), b"A.esp\r\n")
+
     def test_sidecar_names_follow_json_name(self):
         with tempfile.TemporaryDirectory() as tmp:
             prof = self._profile(tmp)

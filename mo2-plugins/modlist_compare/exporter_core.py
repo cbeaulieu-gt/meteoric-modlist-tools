@@ -180,6 +180,12 @@ def export_loadorder_sidecars(profile_folder, json_path):
     Files are copied byte-for-byte to ``sidecar_path(json_path, kind)``.
     A profile without loadorder.txt writes nothing; plugins.txt is optional.
     Returns the written paths.
+
+    Existing sidecars are never deleted when the profile lacks the matching
+    source file. In particular, if loadorder.txt exists but plugins.txt does
+    not, an old ``<list>.plugins.txt`` stays beside the fresh loadorder
+    sidecar, and the report's Active-only filter would use that stale
+    activation data.
     """
     import shutil
     from ._vendor.modlist_utils import sidecar_path

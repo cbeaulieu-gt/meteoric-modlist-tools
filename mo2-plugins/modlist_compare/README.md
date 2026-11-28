@@ -36,7 +36,9 @@ Asks where to save, then writes the active profile's modlist as JSON. The sugges
 comes from the list's first separator. This is the export the CLI tools consume. It also copies
 the profile's `loadorder.txt` (and `plugins.txt`, if present) next to the JSON as
 `<name>.loadorder.txt` / `<name>.plugins.txt`, for the Load order report; a profile without
-`loadorder.txt` gets the JSON only.
+`loadorder.txt` gets the JSON only. Existing sidecars are never deleted: if the profile has a
+`loadorder.txt` but no `plugins.txt`, an older `<name>.plugins.txt` stays beside the new
+`.loadorder.txt`, and the report's Active-only filter would use that stale activation data.
 
 ### Modlist Compare ▸ Generate Reports…
 
@@ -68,8 +70,8 @@ Opens a dialog:
   disabled, and the reports would count them as present. Ticking this drops disabled mods
   (separators are kept) from every side and from the Previous base before anything is compared.
   Because the filter is applied first, exports saved by **Save profile exports as JSON** contain
-  the filtered list too. (The `loadorder.txt` / `plugins.txt` sidecars saved alongside are
-  verbatim profile copies and are not filtered.)
+  the filtered list too. (The `loadorder.txt` / `plugins.txt` sidecars saved alongside have the
+  same content as the profile's files, saved as UTF-8, and are not filtered.)
 
 **Generate** writes the files and reports what was written (a per-report failure is listed as an
 error; the other reports still run). **Open Folder** in the result dialog opens the destination.

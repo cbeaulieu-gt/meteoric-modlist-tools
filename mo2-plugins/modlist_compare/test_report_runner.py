@@ -466,6 +466,20 @@ class TestLoadOrderReport(unittest.TestCase):
                 [os.path.join("New", "Old.loadorder.html")])
             self.assertTrue(os.path.getsize(result.written[0]) > 0)
 
+    def test_empty_plugins_txt_means_empty_active_set_not_unknown(self):
+        old = _lo_side("Old", "A.esp\n", "")
+        new = _lo_side("New", "A.esp\n", "")
+        with tempfile.TemporaryDirectory() as tmp:
+            result = report_runner.run_reports(
+                old, new, ["loadorder"], tmp, save_exports=False)
+            self.assertEqual(result.errors, [])
+            with open(result.written[0], encoding="utf-8") as f:
+                html = f.read()
+        # Known (empty) activation keeps the Active-only filter enabled and
+        # marks every plugin inactive.
+        self.assertNotIn('id="f-active" disabled', html)
+        self.assertIn('data-active="0"', html)
+
     def test_loadorder_without_data_reports_error_and_others_still_run(self):
         old = _lo_side("Old", "A.esp\n")
         new = _lo_side("New", None)

@@ -161,7 +161,7 @@ def run_reports(list1, list2, report_types, dest_dir, save_exports=True,
                         raise ValueError(f"{side.name}: no load order data")
                 active = [
                     loadorder_diff.parse_active(side.plugins_txt)
-                    if side.plugins_txt else None
+                    if side.plugins_txt is not None else None
                     for side in (list1, list2)
                 ]
                 text = generate_loadorder.generate(
