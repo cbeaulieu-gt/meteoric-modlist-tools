@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -24,7 +25,11 @@ NEW_LIST = os.path.join(EXAMPLES_LISTS, "Example List 1.1.json")
 
 
 def _side(path):
-    return report_runner.load_side_from_file(path)
+    """Load a JSON-only side: the example's sidecars are deliberately left
+    behind by copying the JSON into a temp dir first."""
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = shutil.copy(path, tmp)
+        return report_runner.load_side_from_file(copy)
 
 
 # A rendered coverage row looks like:
@@ -490,6 +495,10 @@ class TestLoadOrderReport(unittest.TestCase):
         bare = _side(OLD_LIST)
         self.assertIsNone(bare.loadorder)
         self.assertIsNone(bare.plugins_txt)
+        # The committed example ships a loadorder sidecar but no plugins.txt.
+        example = report_runner.load_side_from_file(OLD_LIST)
+        self.assertEqual(example.loadorder.splitlines()[:2], ["Skyrim.esm", "Update.esm"])
+        self.assertIsNone(example.plugins_txt)
 
     def test_save_exports_writes_sidecars_for_profile_sides(self):
         a = _lo_side("Base", "A.esp\r\nB.esp\r\n", "*A.esp\r\n",

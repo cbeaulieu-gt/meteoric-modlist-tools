@@ -175,12 +175,20 @@ class GenerateTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_writes_exactly_the_three_fixed_names(self):
-        self.assertEqual(
-            sorted(os.listdir(self.out)),
-            ["changelog.md", "coverage.html", "diff.html"],
-        )
-        self.assertEqual(set(self.texts), {"changelog.md", "coverage.html", "diff.html"})
+    def test_writes_exactly_the_fixed_names_when_sidecars_exist(self):
+        names = ["changelog.md", "coverage.html", "diff.html", "loadorder.html"]
+        self.assertEqual(sorted(os.listdir(self.out)), names)
+        self.assertEqual(set(self.texts), set(names))
+
+    def test_writes_exactly_the_three_fixed_names_without_sidecars(self):
+        with tempfile.TemporaryDirectory() as src:
+            old = shutil.copy(EX_OLD, src)
+            new = shutil.copy(EX_NEW, src)
+            out = os.path.join(src, "out")
+            texts = rr.generate_reports(old, new, out)
+            names = ["changelog.md", "coverage.html", "diff.html"]
+            self.assertEqual(sorted(os.listdir(out)), names)
+            self.assertEqual(set(texts), set(names))
 
     def test_content_matches_the_generators(self):
         old, new = _load(EX_OLD), _load(EX_NEW)
