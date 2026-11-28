@@ -70,16 +70,18 @@ class Plan:
     warnings: List[str] = field(default_factory=list)
 
 
-def _missing_sidecar_warning(entry, json_path):
+def _missing_sidecar_warning(entry, json_path, folder_name=None):
     """Skip warning when ``json_path``'s load-order sidecar is absent, else None.
 
     A ``loadorder`` report cannot be regenerated without the sidecars of both
     lists (the generator exits 1), so callers skip it up front instead.
+    ``folder_name`` names the sibling report folder in the message.
     """
     path = sidecar_path(json_path, "loadorder")
     if os.path.isfile(path):
         return None
-    return f"Skipping '{entry}': load order not found ({path})"
+    where = f" in '{folder_name}/'" if folder_name else ""
+    return f"Skipping '{entry}'{where}: load order not found ({path})"
 
 
 def _parse_report(entry, folder_path, lists_dir):
@@ -219,7 +221,16 @@ def plan_related(output_root, list_name, lists_dir):
             # Sibling folder: keep only reports that actually reference list_name
             # (as source or rebase base). Files that don't parse, or parse to some
             # other combination, are none of this run's business.
-            if job is None or list_name not in (job.source_list, job.base_list):
+            if job is None:
+                # A loadorder report whose *source* is list_name but whose
+                # sidecar is missing is related to this run: warn rather than
+                # silently leaving a stale report. Anything else stays silent.
+                if warning and warning == _missing_sidecar_warning(entry, target_path):
+                    plan.warnings.append(
+                        _missing_sidecar_warning(entry, target_path, folder_name)
+                    )
+                continue
+            if list_name not in (job.source_list, job.base_list):
                 continue
             if not os.path.isfile(job.target_path):
                 plan.warnings.append(
@@ -229,7 +240,7 @@ def plan_related(output_root, list_name, lists_dir):
                 continue
             if job.report_type == "loadorder":
                 warning = _missing_sidecar_warning(
-                    f"{entry}' in '{folder_name}/", job.target_path
+                    entry, job.target_path, folder_name
                 )
                 if warning:
                     plan.warnings.append(warning)

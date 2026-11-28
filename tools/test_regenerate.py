@@ -256,6 +256,30 @@ class LoadorderPlanTest(unittest.TestCase):
         self.assertEqual(len(plan.warnings), 1)
         self.assertIn("Example List 1.1.loadorder.txt", plan.warnings[0])
 
+    def test_sibling_loadorder_warns_when_regenerated_list_is_source_without_sidecar(self):
+        self._list("PBR 1.5.0", sidecar=False)
+        self._list("Example List 1.1")
+        self._report("Example List 1.1", "PBR 1.5.0.loadorder.html")
+
+        plan = plan_related(self.output, "PBR 1.5.0", self.lists)
+
+        self.assertEqual(plan.jobs, [])
+        self.assertEqual(len(plan.warnings), 1)
+        self.assertIn("'PBR 1.5.0.loadorder.html' in 'Example List 1.1/'",
+                      plan.warnings[0])
+        self.assertIn("PBR 1.5.0.loadorder.txt", plan.warnings[0])
+
+    def test_unrelated_sibling_loadorder_without_sidecar_stays_silent(self):
+        self._list("PBR 1.5.0")
+        self._list("Example List 1.1")
+        self._list("Other List", sidecar=False)
+        self._report("Example List 1.1", "Other List.loadorder.html")
+
+        plan = plan_related(self.output, "PBR 1.5.0", self.lists)
+
+        self.assertEqual(plan.jobs, [])
+        self.assertEqual(plan.warnings, [])
+
     def test_sibling_loadorder_planned_when_sidecars_present(self):
         self._list("PBR 1.5.0")
         self._list("Example List 1.1")
