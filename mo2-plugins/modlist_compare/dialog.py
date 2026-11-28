@@ -407,10 +407,14 @@ class GenerateReportsDialog(QDialog):
             return report_runner.filter_enabled(data)
         return data
 
-    @staticmethod
-    def _read_profile_text(profile_folder, filename):
-        """Text of a profile file, or None when missing or unreadable."""
+    def _read_profile_text(self, profile_name, filename):
+        """Text of a profile file, or None when missing or unreadable.
+
+        Never raises (including while resolving the profile folder): an
+        exception escaping a Qt slot aborts MO2.
+        """
         try:
+            profile_folder = exporter_core.profile_dir(self._organizer, profile_name)
             path = os.path.join(profile_folder, filename)
             if not os.path.isfile(path):
                 return None
@@ -432,11 +436,10 @@ class GenerateReportsDialog(QDialog):
                     f"{label}: could not export profile '{name}'\n\n{e}"
                 )
                 return None
-            profile_folder = exporter_core.profile_dir(self._organizer, name)
             return report_runner.ListSide(
                 name=name, data=data, from_profile=True,
-                loadorder=self._read_profile_text(profile_folder, "loadorder.txt"),
-                plugins_txt=self._read_profile_text(profile_folder, "plugins.txt"),
+                loadorder=self._read_profile_text(name, "loadorder.txt"),
+                plugins_txt=self._read_profile_text(name, "plugins.txt"),
             )
         path = picker.path()
         if not path:
