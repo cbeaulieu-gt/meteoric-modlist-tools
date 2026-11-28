@@ -54,6 +54,39 @@ def resolve_output_path(output_arg, first_path, second_path, type_label, ext,
     return os.path.join(target_dir, f"{name}.{type_label}.{ext}")
 
 
+_SIDECAR_SUFFIX = {"loadorder": ".loadorder.txt", "plugins": ".plugins.txt"}
+
+
+def sidecar_path(json_path, kind):
+    """Path of a modlist's sidecar file: ``A 1.0.json`` -> ``A 1.0.loadorder.txt``.
+
+    kind is "loadorder" or "plugins"; anything else raises ValueError.
+    """
+    try:
+        suffix = _SIDECAR_SUFFIX[kind]
+    except KeyError:
+        raise ValueError(f"unknown sidecar kind: {kind!r}") from None
+    return os.path.splitext(json_path)[0] + suffix
+
+
+def read_text_lenient(path):
+    """Read a text file as UTF-8 (BOM tolerated), falling back to cp1252."""
+    with open(path, "rb") as f:
+        raw = f.read()
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", errors="replace")
+
+
+def load_sidecar(json_path, kind):
+    """Return the sidecar's text, or None when the file does not exist."""
+    path = sidecar_path(json_path, kind)
+    if not os.path.isfile(path):
+        return None
+    return read_text_lenient(path)
+
+
 def extract_mods(modlist_data):
     """Filter to only mod items (exclude separators)."""
     return [item for item in modlist_data if item.get("type") == "mod"]
