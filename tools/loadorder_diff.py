@@ -112,8 +112,9 @@ def diff_load_order(old, new):
 
     Stable plugins are a longest increasing subsequence of old-ranks taken in
     new order; other common plugins are ``moved``. Removed plugins sit right
-    after the new-order row of their nearest preceding old-order survivor
-    (a plugin in both lists), or at the top when there is none.
+    after the new-order row of their nearest preceding old-order stable
+    plugin (``same``; moved plugins don't count), or at the top when there
+    is none.
     """
     old = _dedupe(old)
     new = _dedupe(new)
@@ -134,21 +135,26 @@ def diff_load_order(old, new):
         new_rows.append(PluginRow(k, n, status, oi, i + 1, None, None))
     _fill_anchors(new_rows)
 
+    # Ghosts and anchors both key on the stable (`same`) plugins only, so the
+    # row position and the side-by-side pairing of a removed plugin agree.
+    same_keys = {r.key for r in new_rows if r.status == "same"}
+
     removed_rows = []  # old order
-    ghosts = {}  # survivor key -> removed rows following it
+    ghosts = {}  # stable key -> removed rows following it
     top = []
     last_survivor = None
     for i, n in enumerate(old):
         k = name_key(n)
-        if k in new_keys:
+        if k in same_keys:
             last_survivor = k
+            continue
+        if k in new_keys:  # moved: shown at its new position, not a ghost
             continue
         row = PluginRow(k, n, "removed", i + 1, None, None, None)
         removed_rows.append(row)
-        (ghosts.setdefault(last_survivor, []) if last_survivor else top).append(row)
+        (ghosts.setdefault(last_survivor, []) if last_survivor is not None else top).append(row)
 
     # Anchors for removed rows: nearest `same` plugins in old order.
-    same_keys = {r.key for r in new_rows if r.status == "same"}
     display = {r.key: r.name for r in new_rows}
     last = None
     old_order = []
@@ -208,7 +214,8 @@ def align_side_by_side(rows):
     return pairs
 
 
-UNOWNED_SECTION = "Base game / unowned"
+UNOWNED_SECTION = "Base game / unowned"  # plugin shipped by no mod
+NO_SECTION = "(no section)"  # owned by a mod that sits under no separator
 
 
 @dataclass
@@ -244,7 +251,8 @@ def attach_owners(rows, old_data, new_data, min_confidence=0.80, progress=None):
     one in export order (the MO2 conflict winner, see :func:`_owner_index`).
     Versions come from ``get_version``; ``old_version``/``new_version`` are
     set only when ``match_mods`` pairs the mod across lists, so a renamed
-    mod keeps its identity. ``section`` is the mod's ``separatorName``.
+    mod keeps its identity. ``section`` is the mod's ``separatorName`` (``NO_SECTION`` when it has none; plugins owned
+    by no mod get ``UNOWNED_SECTION``).
     """
     old_mods = extract_mods(old_data)
     new_mods = extract_mods(new_data)
@@ -271,7 +279,7 @@ def attach_owners(rows, old_data, new_data, min_confidence=0.80, progress=None):
         paired = other is not None
         row.owner = Owner(
             mod.get("modName"),
-            mod.get("separatorName") or UNOWNED_SECTION,
+            mod.get("separatorName") or NO_SECTION,
             get_version(old_mod) if paired else None,
             get_version(new_mod) if paired else None,
         )

@@ -9,6 +9,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from loadorder_diff import (
+    NO_SECTION,
     UNOWNED_SECTION,
     PluginRow,
     attach_owners,
@@ -72,6 +73,34 @@ class DiffTests(unittest.TestCase):
         top = diff_load_order(["X", "A"], ["A"])
         self.assertEqual([(r.name, r.status) for r in top],
                          [("X", "removed"), ("A", "same")])
+
+    def test_ghost_follows_stable_survivor_not_moved_one(self):
+        # B moved; E (removed, old #3) sits after A, the last *stable* plugin
+        # before it, so both views of the pair agree with its anchors.
+        rows = diff_load_order(list("ABECD"), list("ACDB"))
+        self.assertEqual([r.name for r in rows], ["A", "E", "C", "D", "B"])
+        e = _by_name(rows)["E"]
+        self.assertEqual((e.status, e.after, e.before), ("removed", "A", "C"))
+        pairs = align_side_by_side(rows)
+        left = [l.name for l, _ in pairs if l is not None]
+        self.assertEqual(left, list("ABECD"))
+        # E has no right-side partner and is rendered before the stable C.
+        idx_e = next(i for i, (l, _) in enumerate(pairs) if l is not None and l.name == "E")
+        self.assertIsNone(pairs[idx_e][1])
+        self.assertEqual(pairs[idx_e + 1][0].name, "C")
+
+    def test_consecutive_removed_rows_keep_old_order_and_anchors(self):
+        rows = diff_load_order(list("AXYZB"), list("AB"))
+        self.assertEqual([(r.name, r.status) for r in rows],
+                         [("A", "same"), ("X", "removed"), ("Y", "removed"),
+                          ("Z", "removed"), ("B", "same")])
+        for r in rows[1:4]:
+            self.assertEqual((r.after, r.before), ("A", "B"))
+
+    def test_duplicate_input_names_are_deduplicated(self):
+        rows = diff_load_order(["a.esp", "A.ESP", "B.esp"], ["A.esp", "b.ESP", "a.esp"])
+        self.assertEqual([(r.name, r.status) for r in rows],
+                         [("A.esp", "same"), ("b.ESP", "same")])
 
     def test_case_only_rename_is_same(self):
         rows = diff_load_order(["Foo.esp"], ["FOO.esp"])
@@ -167,6 +196,14 @@ class OwnerTests(unittest.TestCase):
         attach_owners(rows, [_mod("X", ["x.esp"])], [_mod("X", ["x.esp"])])
         self.assertIsNone(rows[0].owner.mod)
         self.assertEqual(rows[0].owner.section, UNOWNED_SECTION)
+
+    def test_owned_mod_without_separator_gets_no_section_label(self):
+        mod = _mod("Loose", ["Loose.esp"], section=None)
+        rows = [_row("Loose.esp", "same")]
+        attach_owners(rows, [mod], [mod])
+        self.assertEqual(rows[0].owner.mod, "Loose")
+        self.assertEqual(rows[0].owner.section, NO_SECTION)
+        self.assertNotEqual(NO_SECTION, UNOWNED_SECTION)
 
     def test_duplicate_plugin_owned_by_later_mod(self):
         mods = [_mod("Low", ["Shared.esp"]), _mod("High", ["Shared.esp"])]
