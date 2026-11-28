@@ -9,6 +9,9 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from loadorder_diff import (
+    UNOWNED_SECTION,
+    PluginRow,
+    attach_owners,
     align_side_by_side,
     diff_load_order,
     parse_active,
@@ -119,6 +122,62 @@ class DiffTests(unittest.TestCase):
         names_right = [r.name for _, r in pairs if r is not None]
         self.assertEqual(names_left, ["A", "B", "C", "D", "E"])
         self.assertEqual(names_right, ["A", "C", "D", "B", "E"])
+
+
+def _mod(name, plugins, section="---- A ----", version="1.0", mod_id=None):
+    return {"type": "mod", "modName": name, "plugins": plugins,
+            "separatorName": section, "id": mod_id,
+            "general": {"version": version}}
+
+
+def _row(name, status):
+    return PluginRow(name.lower(), name, status, None, None, None, None)
+
+
+class OwnerTests(unittest.TestCase):
+    def test_owner_from_new_list_with_version_change(self):
+        old = [_mod("Patches", ["Patch A.esp"], version="1.0", mod_id=7)]
+        new = [_mod("Patches", ["Patch A.esp", "Patch B.esp"], version="2.0", mod_id=7)]
+        rows = [_row("Patch B.esp", "inserted")]
+        attach_owners(rows, old, new)
+        o = rows[0].owner
+        self.assertEqual((o.mod, o.section), ("Patches", "---- A ----"))
+        self.assertEqual((o.old_version, o.new_version), ("1.0", "2.0"))
+
+    def test_removed_plugin_owner_from_old_list(self):
+        old = [_mod("Gone", ["Gone.esp"], section="---- OLD ----")]
+        new = [_mod("Other", ["Other.esp"])]
+        rows = [_row("Gone.esp", "removed")]
+        attach_owners(rows, old, new)
+        self.assertEqual(rows[0].owner.mod, "Gone")
+        self.assertEqual(rows[0].owner.section, "---- OLD ----")
+
+    def test_unowned_plugin_goes_to_base_game_section(self):
+        rows = [_row("Skyrim.esm", "same")]
+        attach_owners(rows, [_mod("X", ["x.esp"])], [_mod("X", ["x.esp"])])
+        self.assertIsNone(rows[0].owner.mod)
+        self.assertEqual(rows[0].owner.section, UNOWNED_SECTION)
+
+    def test_duplicate_plugin_owned_by_later_mod(self):
+        mods = [_mod("Low", ["Shared.esp"]), _mod("High", ["Shared.esp"])]
+        rows = [_row("Shared.esp", "same")]
+        attach_owners(rows, mods, mods)
+        self.assertEqual(rows[0].owner.mod, "High")
+
+    def test_renamed_mod_keeps_owner_identity(self):
+        old = [_mod("Old Name", ["Thing.esp"], version="1.0", mod_id=99)]
+        new = [_mod("New Name", ["Thing.esp"], version="1.1", mod_id=99)]
+        rows = [_row("Thing.esp", "same")]
+        attach_owners(rows, old, new)
+        o = rows[0].owner
+        self.assertEqual(o.mod, "New Name")
+        self.assertEqual((o.old_version, o.new_version), ("1.0", "1.1"))
+
+    def test_case_insensitive_plugin_lookup(self):
+        mods = [_mod("Grim", ["LostGrimoire.esp"])]
+        rows = [_row("lostgrimoire.esp", "same")]
+        attach_owners(rows, mods, mods)
+        self.assertEqual(rows[0].owner.mod, "Grim")
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from itertools import zip_longest
 from typing import Optional
 
-from modlist_utils import name_key
+from modlist_utils import extract_mods, get_version, match_mods, name_key, plugin_set
 
 
 def parse_loadorder(text):
@@ -46,7 +46,7 @@ class PluginRow:
     ``status`` is ``same`` | ``inserted`` | ``moved`` | ``removed``. Indices
     are 1-based. ``after`` / ``before`` name the nearest preceding/following
     ``same`` plugin in the row's own order (old order for removed rows).
-    ``owner`` is attached later (Task 3).
+    ``owner`` is set by :func:`attach_owners`.
     """
 
     key: str
@@ -56,7 +56,7 @@ class PluginRow:
     new_index: Optional[int]
     after: Optional[str]
     before: Optional[str]
-    owner: Optional["Owner"] = None  # noqa: F821 - defined in a later task
+    owner: Optional["Owner"] = None
 
 
 def _longest_increasing(seq):
@@ -206,3 +206,71 @@ def align_side_by_side(rows):
         if anchor is not None:
             pairs.append((anchor, anchor))
     return pairs
+
+
+UNOWNED_SECTION = "Base game / unowned"
+
+
+@dataclass
+class Owner:
+    """The mod (and its section) that ships a plugin; ``mod`` None => unowned."""
+
+    mod: Optional[str]
+    section: str
+    old_version: Optional[str]
+    new_version: Optional[str]
+
+
+def _owner_index(mods):
+    """plugin name_key -> mod dict; the later mod in export order wins.
+
+    The export (``allModsByProfilePriority`` / reversed ``modlist.txt``) lists
+    lowest priority first, so a later mod has higher priority and wins file
+    conflicts in MO2. Verified against exporter_core.py (modlist.txt is
+    highest-first and is reversed on export) and FORMAT_SPECIFICATION.md.
+    """
+    index = {}
+    for mod in mods:
+        for key in plugin_set(mod):
+            index[name_key(key)] = mod
+    return index
+
+
+def attach_owners(rows, old_data, new_data, min_confidence=0.80, progress=None):
+    """Set ``row.owner`` on each row from the modlists' ``plugins`` arrays.
+
+    Removed rows look in the old list; others in the new list, falling back
+    to the old list. A plugin shipped by several mods belongs to the later
+    one in export order (the MO2 conflict winner, see :func:`_owner_index`).
+    Versions come from ``get_version``; ``old_version``/``new_version`` are
+    set only when ``match_mods`` pairs the mod across lists, so a renamed
+    mod keeps its identity. ``section`` is the mod's ``separatorName``.
+    """
+    old_mods = extract_mods(old_data)
+    new_mods = extract_mods(new_data)
+    old_index = _owner_index(old_mods)
+    new_index = _owner_index(new_mods)
+    pairs, _, _ = match_mods(old_mods, new_mods, min_confidence, progress)
+    old_to_new = {id(o): n for o, n in pairs}
+    new_to_old = {id(n): o for o, n in pairs}
+
+    for row in rows:
+        if row.status == "removed":
+            mod, in_old = old_index.get(row.key), True
+            if mod is None:
+                mod, in_old = new_index.get(row.key), False
+        else:
+            mod, in_old = new_index.get(row.key), False
+            if mod is None:
+                mod, in_old = old_index.get(row.key), True
+        if mod is None:
+            row.owner = Owner(None, UNOWNED_SECTION, None, None)
+            continue
+        other = (old_to_new if in_old else new_to_old).get(id(mod))
+        old_mod, new_mod = (mod, other) if in_old else (other, mod)
+        row.owner = Owner(
+            mod.get("modName"),
+            mod.get("separatorName") or UNOWNED_SECTION,
+            get_version(old_mod) if old_mod else None,
+            get_version(new_mod) if new_mod else None,
+        )
