@@ -68,7 +68,151 @@ tr.st-moved td, td.st-moved { background: #0a1a2e; }
 tr.st-moved .tag, td.st-moved .tag { color: #60a5fa; font-style: italic; }
 td.empty { color: #444; }
 [hidden] { display: none; }
+
+.summary button.stat { border: 0; cursor: pointer; font-family: inherit; }
+.summary button.stat.off { opacity: 0.35; text-decoration: line-through; }
+.controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 10px; font-size: 12px; }
+.controls label { color: #a0a0b0; display: flex; align-items: center; gap: 4px; }
+.controls select, .controls input[type=search], .controls button {
+    background: #0f1a30; color: #e0e0e0; border: 1px solid #0f3460;
+    border-radius: 4px; padding: 3px 6px; font-family: inherit; font-size: 12px;
+}
+.controls button { cursor: pointer; }
+.controls button[aria-pressed="true"] { background: #0f3460; }
+.controls input:disabled { cursor: not-allowed; }
+.controls .views { display: flex; gap: 0; }
+td.dim { opacity: 0.25; }
+tr.fold td {
+    text-align: center; color: #6b7a90; font-size: 11px; cursor: pointer;
+    background: #181830; border-bottom: 1px solid #252540;
+}
+tr.fold:hover td { color: #cbd5e1; }
 """
+
+SCRIPT = """
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var chips = {};
+  var lc = function (s) { return (s || '').toLowerCase(); };
+
+  // A cell/row passes when its status chip is on and every filter agrees.
+  function passes(c) {
+    var d = c.dataset, f;
+    if (!chips[d.status]) return false;
+    f = $('f-section').value; if (f && lc(d.section) !== lc(f)) return false;
+    f = $('f-mod').value; if (f && lc(d.mod) !== lc(f)) return false;
+    f = $('f-type').value; if (f && d.type !== f) return false;
+    if ($('f-active').checked && d.active !== '1') return false;
+    f = lc($('f-search').value.trim());
+    return !f || d.text.indexOf(f) !== -1;
+  }
+
+  // Show a section band only while at least one of its plugin rows is shown.
+  function syncBands(root) {
+    var band = null, any = false;
+    root.querySelectorAll('tr.sec, tr[data-status]').forEach(function (r) {
+      if (r.classList.contains('sec')) {
+        if (band) band.hidden = !any;
+        band = r; any = false;
+      } else {
+        any = any || !r.hidden;
+      }
+    });
+    if (band) band.hidden = !any;
+  }
+
+  function applyView(root) {
+    var ctx = +$('f-context').value, run = [], i, d;
+    root.querySelectorAll('tr.fold').forEach(function (r) { r.remove(); });
+    // A unit is a plugin row (view A) or a pair row (view B), in view order.
+    var units = [].slice.call(root.querySelectorAll('tr.pair, tr[data-status]'))
+      .map(function (el) {
+        var cells = el.classList.contains('pair')
+          ? [].slice.call(el.querySelectorAll('td[data-status]')) : [el];
+        return { el: el, cells: cells, shown: false,
+          changed: cells.some(function (c) {
+            return c.dataset.status !== 'same' && passes(c); }) };
+      });
+    // dist[k] = rows between unit k and the nearest shown changed unit.
+    var dist = units.map(function () { return Infinity; });
+    for (i = 0, d = Infinity; i < units.length; i++) {
+      d = units[i].changed ? 0 : d + 1; dist[i] = d;
+    }
+    for (i = units.length - 1, d = Infinity; i >= 0; i--) {
+      d = units[i].changed ? 0 : d + 1; dist[i] = Math.min(dist[i], d);
+    }
+    units.forEach(function (u, k) {
+      u.cells.forEach(function (c) {
+        var vis = c.dataset.status === 'same'
+          ? chips.same && dist[k] <= ctx : passes(c);
+        c.classList.toggle('dim', !vis);
+        u.shown = u.shown || vis;
+      });
+      u.el.hidden = !u.shown;
+    });
+    syncBands(root);
+
+    function flush() {
+      if (!run.length) return;
+      var members = run, tr = document.createElement('tr'),
+          td = document.createElement('td'), first = members[0].el,
+          allSame = members.every(function (u) {
+            return u.cells.every(function (c) { return c.dataset.status === 'same'; }); });
+      run = [];
+      td.colSpan = first.cells.length;
+      td.textContent = '\\u2026 ' + members.length + ' ' +
+        (allSame ? 'unchanged' : 'hidden') + ' plugin' +
+        (members.length === 1 ? '' : 's') + ' \\u2026';
+      tr.className = 'fold';
+      tr.appendChild(td);
+      tr.addEventListener('click', function () {
+        members.forEach(function (u) {
+          u.el.hidden = false;
+          u.cells.forEach(function (c) { c.classList.remove('dim'); });
+        });
+        tr.remove();
+        syncBands(root);
+      });
+      first.parentNode.insertBefore(tr, first);
+    }
+    units.forEach(function (u) { if (u.shown) flush(); else run.push(u); });
+    flush();
+  }
+
+  function applyFilters() {
+    applyView($('view-a'));
+    applyView($('view-b'));
+  }
+
+  function showView(v) {
+    $('view-a').hidden = v !== 'a';
+    $('view-b').hidden = v !== 'b';
+    $('btn-view-a').setAttribute('aria-pressed', v === 'a');
+    $('btn-view-b').setAttribute('aria-pressed', v === 'b');
+  }
+
+  document.querySelectorAll('[data-chip]').forEach(function (b) {
+    chips[b.dataset.chip] = true;
+    b.addEventListener('click', function () {
+      var on = chips[b.dataset.chip] = !chips[b.dataset.chip];
+      b.setAttribute('aria-pressed', on);
+      b.classList.toggle('off', !on);
+      applyFilters();
+    });
+  });
+  ['f-section', 'f-mod', 'f-type', 'f-active', 'f-context'].forEach(function (id) {
+    $(id).addEventListener('change', applyFilters);
+  });
+  $('f-search').addEventListener('input', applyFilters);
+  $('btn-view-a').addEventListener('click', function () { showView('a'); });
+  $('btn-view-b').addEventListener('click', function () { showView('b'); });
+  applyFilters();
+})();
+"""
+
+ACTIVE_UNAVAILABLE = ("Unavailable: plugins.txt (activation data) is missing "
+                      "from one or both lists.")
+MAX_CONTEXT = 10
 
 
 def _attrs(row):
@@ -147,7 +291,7 @@ def _link_id(row):
     return "mv-%d" % row.new_index if row.status == "moved" else None
 
 
-def _render_view_a(rows, active):
+def _render_view_a(rows, old_active, new_active):
     out = ['<table class="pl">']
     current = object()
     for row in rows:
@@ -156,6 +300,9 @@ def _render_view_a(rows, active):
             out.append(_band(section, 4))
             current = name_key(section)
         index = row.new_index if row.new_index is not None else row.old_index
+        # A removed (ghost) row only exists in the old list, so its activation
+        # state comes from there.
+        active = old_active if row.status == "removed" else new_active
         out.append(
             '<tr class="st-%s" %s><td class="idx">%d</td>'
             '<td class="plugin"><span class="name">%s</span>%s</td>'
@@ -191,6 +338,23 @@ def _render_view_b(rows, old_active, new_active):
     return "\n".join(out)
 
 
+def _option_values(values):
+    """Distinct values by ``name_key`` (first spelling kept), sorted case-insensitively."""
+    first = {}
+    for value in values:
+        first.setdefault(name_key(value), value)
+    return [first[k] for k in sorted(first)]
+
+
+def _select(element_id, label, values):
+    """A labelled filter ``<select>`` with a leading empty "All" option."""
+    options = "".join(
+        '<option value="%s">%s</option>' % (escape(v, quote=True), escape(v, quote=True))
+        for v in values)
+    return '<label>%s <select id="%s"><option value="">All</option>%s</select></label>' % (
+        label, element_id, options)
+
+
 def generate(old_data: list, new_data: list, old_name: str, new_name: str,
              old_order: list, new_order: list,
              old_active: Optional[set] = None, new_active: Optional[set] = None,
@@ -198,30 +362,58 @@ def generate(old_data: list, new_data: list, old_name: str, new_name: str,
     """Render the load-order comparison as a full HTML document.
 
     ``old_active`` / ``new_active`` are sets of ``name_key`` plugin names (see
-    ``parse_active``); ``None`` means activation is unknown. ``context`` is
-    reserved for the context-collapsing UI added on top of this structure.
+    ``parse_active``); ``None`` means activation is unknown, which disables
+    the "Active only" filter. ``context`` (clamped to 0-10) is the initial
+    number of unchanged plugins kept around each shown change.
     """
     rows = diff_load_order(old_order, new_order)
     attach_owners(rows, old_data, new_data, min_confidence, progress)
     counts = {s: sum(1 for r in rows if r.status == s) for s in STATUSES}
+    context = max(0, min(MAX_CONTEXT, context))
 
     stats = "".join(
-        '<div class="stat stat-%s">%s: <span data-count="%s">%d</span></div>' % (
-            s, STAT_LABELS[s], s, counts[s])
+        '<button type="button" class="stat stat-%s" data-chip="%s" '
+        'aria-pressed="true">%s: <span data-count="%s">%d</span></button>' % (
+            s, s, STAT_LABELS[s], s, counts[s])
         for s in STATUSES)
+    active_attrs = (
+        "" if old_active is not None and new_active is not None
+        else ' disabled title="%s"' % escape(ACTIVE_UNAVAILABLE, quote=True))
+    controls = (
+        '<div class="controls">'
+        '<span class="views">'
+        '<button type="button" id="btn-view-a" aria-pressed="true">Merged</button>'
+        '<button type="button" id="btn-view-b" aria-pressed="false">Side by side</button>'
+        "</span>"
+        + _select("f-section", "Section", _option_values(
+            r.owner.section for r in rows))
+        + _select("f-mod", "Mod", _option_values(
+            r.owner.mod for r in rows if r.owner.mod))
+        + _select("f-type", "Type", _option_values(
+            _attrs(r)["type"] for r in rows))
+        + '<label><input type="checkbox" id="f-active"%s> Active only</label>'
+        % active_attrs
+        + '<label>Context <select id="f-context">%s</select></label>'
+        % "".join('<option value="%d"%s>%d</option>' % (
+            n, " selected" if n == context else "", n)
+            for n in range(MAX_CONTEXT + 1))
+        + '<input type="search" id="f-search" placeholder="Search plugin or mod">'
+        "</div>")
     return (
         '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">\n'
         "<title>Plugin load order: %(old)s vs %(new)s</title>\n"
         "<style>%(css)s</style></head>\n<body data-context=\"%(ctx)d\">\n"
         '<div class="header"><h1>Plugin load order</h1>\n'
         '<div class="lists"><span>%(old)s</span> → <span>%(new)s</span></div>\n'
-        '<div class="summary">%(stats)s</div></div>\n'
+        '<div class="summary">%(stats)s</div>\n%(controls)s</div>\n'
         '<div id="view-a">\n%(a)s\n</div>\n'
         '<div id="view-b" hidden>\n%(b)s\n</div>\n'
+        "<script>%(script)s</script>\n"
         "</body></html>\n" % {
             "old": escape(old_name, quote=True),
             "new": escape(new_name, quote=True),
-            "css": CSS, "ctx": context, "stats": stats,
-            "a": _render_view_a(rows, new_active),
+            "css": CSS, "ctx": context, "stats": stats, "controls": controls,
+            "script": SCRIPT,
+            "a": _render_view_a(rows, old_active, new_active),
             "b": _render_view_b(rows, old_active, new_active),
         })
