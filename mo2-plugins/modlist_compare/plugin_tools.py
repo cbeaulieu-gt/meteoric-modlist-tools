@@ -1,5 +1,6 @@
 """The two IPluginTool entries for the Modlist Compare plugin."""
 import json
+import os
 from typing import List, Optional
 
 import mobase
@@ -64,11 +65,22 @@ class ExportModlistTool(_BaseTool):
             modlist_data = exporter_core.export_modlist(self._organizer)
             with open(save_path, 'w', encoding='utf-8') as f:
                 json.dump(modlist_data, f, indent=2, ensure_ascii=False)
-            QMessageBox.information(
-                self._parent_widget,
-                "Export Complete",
+            message = (
                 f"Modlist exported successfully to:\n{save_path}\n\n"
-                f"Total mods: {len(modlist_data)}",
+                f"Total mods: {len(modlist_data)}"
+            )
+            # The JSON is already written; a sidecar problem must not mask it.
+            try:
+                sidecars = exporter_core.export_loadorder_sidecars(
+                    self._organizer.profilePath(), save_path
+                )
+            except Exception:
+                sidecars = []
+            if sidecars:
+                names = ", ".join(os.path.basename(p) for p in sidecars)
+                message += f"\nLoad order files: {names}"
+            QMessageBox.information(
+                self._parent_widget, "Export Complete", message
             )
         except Exception as e:
             QMessageBox.critical(

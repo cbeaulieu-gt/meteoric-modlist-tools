@@ -174,6 +174,29 @@ def export_modlist(organizer):
     return modlist_data
 
 
+def export_loadorder_sidecars(profile_folder, json_path):
+    """Copy the profile's loadorder.txt (and plugins.txt) next to json_path.
+
+    Files are copied byte-for-byte to ``sidecar_path(json_path, kind)``.
+    A profile without loadorder.txt writes nothing; plugins.txt is optional.
+    Returns the written paths.
+    """
+    import shutil
+    from ._vendor.modlist_utils import sidecar_path
+
+    written = []
+    for filename, kind in (("loadorder.txt", "loadorder"), ("plugins.txt", "plugins")):
+        src = os.path.join(profile_folder, filename)
+        if not os.path.isfile(src):
+            if kind == "loadorder":
+                return []
+            continue
+        dest = sidecar_path(json_path, kind)
+        shutil.copyfile(src, dest)
+        written.append(dest)
+    return written
+
+
 def parse_modlist_txt(text):
     """Parse modlist.txt into (name, enabled) pairs, file order.
 

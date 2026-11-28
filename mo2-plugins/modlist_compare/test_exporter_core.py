@@ -422,5 +422,64 @@ class TestProfileListing(unittest.TestCase):
         m.assert_called_once_with(org)
 
 
+class TestExportLoadorderSidecars(unittest.TestCase):
+    def _profile(self, tmp, loadorder=b"*A.esp\r\n*B.esp\r\n", plugins=b"A.esp\r\n"):
+        prof = os.path.join(tmp, "profile")
+        os.makedirs(prof)
+        if loadorder is not None:
+            with open(os.path.join(prof, "loadorder.txt"), "wb") as f:
+                f.write(loadorder)
+        if plugins is not None:
+            with open(os.path.join(prof, "plugins.txt"), "wb") as f:
+                f.write(plugins)
+        return prof
+
+    def _read(self, path):
+        with open(path, "rb") as f:
+            return f.read()
+
+    def test_sidecars_copied_verbatim(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prof = self._profile(tmp)
+            json_path = os.path.join(tmp, "out", "List.json")
+            os.makedirs(os.path.dirname(json_path))
+            written = exporter_core.export_loadorder_sidecars(prof, json_path)
+            lo = os.path.join(tmp, "out", "List.loadorder.txt")
+            pl = os.path.join(tmp, "out", "List.plugins.txt")
+            self.assertEqual(written, [lo, pl])
+            self.assertEqual(self._read(lo), b"*A.esp\r\n*B.esp\r\n")
+            self.assertEqual(self._read(pl), b"A.esp\r\n")
+
+    def test_plugins_txt_optional(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prof = self._profile(tmp, plugins=None)
+            json_path = os.path.join(tmp, "List.json")
+            written = exporter_core.export_loadorder_sidecars(prof, json_path)
+            self.assertEqual(written, [os.path.join(tmp, "List.loadorder.txt")])
+            self.assertFalse(os.path.exists(os.path.join(tmp, "List.plugins.txt")))
+
+    def test_missing_loadorder_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prof = self._profile(tmp, loadorder=None)
+            json_path = os.path.join(tmp, "List.json")
+            self.assertEqual(
+                exporter_core.export_loadorder_sidecars(prof, json_path), []
+            )
+            self.assertEqual(sorted(os.listdir(tmp)), ["profile"])
+
+    def test_sidecar_names_follow_json_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prof = self._profile(tmp)
+            x = os.path.join(tmp, "X")
+            os.makedirs(x)
+            written = exporter_core.export_loadorder_sidecars(
+                prof, os.path.join(x, "My List.json")
+            )
+            self.assertEqual(
+                [os.path.basename(p) for p in written],
+                ["My List.loadorder.txt", "My List.plugins.txt"],
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
