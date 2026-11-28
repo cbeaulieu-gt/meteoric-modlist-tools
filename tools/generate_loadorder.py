@@ -4,11 +4,17 @@ Composes ``loadorder_diff`` (diff -> owners) into a self-contained HTML
 document with a summary, a merged view (A) and a side-by-side view (B).
 """
 
+import argparse
+import os
+import sys
 from html import escape
 from typing import Optional
 
-from loadorder_diff import align_side_by_side, attach_owners, diff_load_order
-from modlist_utils import is_major_separator, major_display_name, name_key
+from loadorder_diff import (align_side_by_side, attach_owners, diff_load_order,
+                            parse_active, parse_loadorder)
+from modlist_utils import (is_major_separator, load_modlist, load_sidecar,
+                           major_display_name, name_key, resolve_output_path,
+                           sidecar_path)
 
 STATUSES = ("inserted", "moved", "removed", "same")
 STAT_LABELS = {"inserted": "Inserted", "moved": "Moved",
@@ -417,3 +423,65 @@ def generate(old_data: list, new_data: list, old_name: str, new_name: str,
             "a": _render_view_a(rows, old_active, new_active),
             "b": _render_view_b(rows, old_active, new_active),
         })
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Generate an HTML plugin load-order comparison between two "
+                    "JSON modlist exports. Each list needs a <list>.loadorder.txt "
+                    "next to it; <list>.plugins.txt is optional (enables the "
+                    "Active-only filter)."
+    )
+    parser.add_argument("old_list", help="Path to old/base modlist JSON file")
+    parser.add_argument("new_list", help="Path to new/updated modlist JSON file")
+    parser.add_argument(
+        "-o", "--output",
+        help="Output HTML file, or a directory to auto-name the report inside it "
+             "(<dir>/<new_list>/<old_list>.loadorder.html). Default: stdout.",
+    )
+    parser.add_argument(
+        "--min-confidence", type=float, default=0.80,
+        help="Minimum confidence for fuzzy name matching (default: 0.80)",
+    )
+    parser.add_argument(
+        "--context", type=int, default=2,
+        help="Unchanged plugins kept around each change (default: 2)",
+    )
+    args = parser.parse_args()
+
+    orders, actives = [], []
+    for path in (args.old_list, args.new_list):
+        order_text = load_sidecar(path, "loadorder")
+        if order_text is None:
+            print("Error: missing load-order file: %s"
+                  % sidecar_path(path, "loadorder"), file=sys.stderr)
+            sys.exit(1)
+        orders.append(parse_loadorder(order_text))
+        plugins_text = load_sidecar(path, "plugins")
+        actives.append(parse_active(plugins_text)
+                       if plugins_text is not None else None)
+
+    old_data = load_modlist(args.old_list)
+    new_data = load_modlist(args.new_list)
+    old_name = os.path.splitext(os.path.basename(args.old_list))[0]
+    new_name = os.path.splitext(os.path.basename(args.new_list))[0]
+
+    html_output = generate(
+        old_data, new_data, old_name, new_name, orders[0], orders[1],
+        old_active=actives[0], new_active=actives[1],
+        min_confidence=args.min_confidence, context=args.context,
+    )
+
+    out_path = resolve_output_path(
+        args.output, args.old_list, args.new_list, "loadorder", "html")
+    if out_path:
+        with open(out_path, "w", encoding="utf-8", newline="") as f:
+            f.write(html_output)
+        print(f"Load-order report written to {out_path}", file=sys.stderr)
+    else:
+        sys.stdout.reconfigure(encoding="utf-8")
+        print(html_output)
+
+
+if __name__ == "__main__":
+    main()

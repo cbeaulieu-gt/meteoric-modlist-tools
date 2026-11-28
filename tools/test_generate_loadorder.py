@@ -1,8 +1,16 @@
 """Tests for the load-order HTML report body (summary, view A, view B)."""
 
+import contextlib
+import io
+import json
+import os
 import re
+import sys
+import tempfile
 import unittest
+from unittest import mock
 
+import generate_loadorder
 from generate_loadorder import STATUSES, generate
 from loadorder_diff import UNOWNED_SECTION
 
@@ -253,3 +261,69 @@ class ActiveAttributeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CliTests(unittest.TestCase):
+    """main() end-to-end, on a temp dir of JSON lists plus sidecars."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = self._tmp.name
+        self.old = os.path.join(self.dir, "Old 1.0.json")
+        self.new = os.path.join(self.dir, "New 1.1.json")
+        self.out = os.path.join(self.dir, "out") + os.sep
+        for path, data, order in ((self.old, OLD_DATA, OLD_ORDER),
+                                  (self.new, NEW_DATA, NEW_ORDER)):
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            self._write(path, ".loadorder.txt", "\n".join(order) + "\n")
+
+    @staticmethod
+    def _write(json_path, suffix, text):
+        with open(os.path.splitext(json_path)[0] + suffix, "w",
+                  encoding="utf-8") as f:
+            f.write(text)
+
+    def _run(self, *extra):
+        argv = ["generate_loadorder.py", self.old, self.new, "-o", self.out,
+                *extra]
+        err = io.StringIO()
+        with mock.patch.object(sys, "argv", argv), \
+                contextlib.redirect_stderr(err):
+            try:
+                generate_loadorder.main()
+                code = 0
+            except SystemExit as e:
+                code = e.code
+        return code, err.getvalue()
+
+    def _report(self):
+        return os.path.join(self.out, "New 1.1", "Old 1.0.loadorder.html")
+
+    def test_cli_writes_report_to_directory_with_expected_name(self):
+        code, _ = self._run()
+        self.assertEqual(code, 0)
+        self.assertTrue(os.path.isfile(self._report()))
+        with open(self._report(), encoding="utf-8") as f:
+            self.assertIn("New1.esp", f.read())
+
+    def test_cli_missing_sidecar_exits_nonzero_and_names_file(self):
+        os.remove(os.path.splitext(self.new)[0] + ".loadorder.txt")
+        code, err = self._run()
+        self.assertEqual(code, 1)
+        self.assertIn("New 1.1.loadorder.txt", err)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_cli_works_without_plugins_txt(self):
+        code, _ = self._run()
+        self.assertEqual(code, 0)
+        with open(self._report(), encoding="utf-8") as f:
+            self.assertIn('id="f-active" disabled', f.read())
+
+    def test_cli_reads_plugins_txt_when_present(self):
+        self._write(self.new, ".plugins.txt", "*A.esp\nNew1.esp\n")
+        code, _ = self._run()
+        self.assertEqual(code, 0)
+        with open(self._report(), encoding="utf-8") as f:
+            self.assertIn("data-active", f.read())
