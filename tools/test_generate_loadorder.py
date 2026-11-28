@@ -259,10 +259,6 @@ class ActiveAttributeTests(unittest.TestCase):
         self.assertIn('data-active="0"', cells[1])   # right = new list
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CliTests(unittest.TestCase):
     """main() end-to-end, on a temp dir of JSON lists plus sidecars."""
 
@@ -315,6 +311,13 @@ class CliTests(unittest.TestCase):
         self.assertIn("New 1.1.loadorder.txt", err)
         self.assertFalse(os.path.exists(self.out))
 
+    def test_cli_missing_old_sidecar_exits_nonzero_and_names_file(self):
+        os.remove(os.path.splitext(self.old)[0] + ".loadorder.txt")
+        code, err = self._run()
+        self.assertEqual(code, 1)
+        self.assertIn("Old 1.0.loadorder.txt", err)
+        self.assertFalse(os.path.exists(self.out))
+
     def test_cli_works_without_plugins_txt(self):
         code, _ = self._run()
         self.assertEqual(code, 0)
@@ -327,3 +330,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         with open(self._report(), encoding="utf-8") as f:
             self.assertIn("data-active", f.read())
+
+
+if __name__ == "__main__":
+    unittest.main()
