@@ -1,0 +1,14 @@
+Skyrim.esm
+Update.esm
+SkyUI_SE.esp
+Unofficial Skyrim Special Edition Patch.esp
+CuttingRoomFloor.esp
+CRF-USSEP Patch.esp
+WetandCold.esp
+WetandCold - Ashes.esp
+DearDiary.esp
+SkyIdles.esp
+TimingIsEverything.esp
+LandscapeOverhaul.esp
+MyPatch.esp
+LFPatch.esp
