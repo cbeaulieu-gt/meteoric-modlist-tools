@@ -299,9 +299,12 @@ class GenerateReportsDialog(QDialog):
             "rebase": "Only what changed in the base update: List 1 = new "
                       "base, List 2 = your custom list. Needs the previous "
                       "base JSON.",
+            "loadorder": "Plugin inserted/moved/removed changes between the "
+                         "two lists (needs loadorder.txt for both).",
         }
         for rtype, label in (("coverage", "Coverage"), ("diff", "Diff"),
-                             ("changelog", "Changelog"), ("rebase", "Rebase")):
+                             ("changelog", "Changelog"), ("rebase", "Rebase"),
+                             ("loadorder", "Load order")):
             box = QCheckBox(label)
             box.setToolTip(tooltips[rtype])
             self._report_boxes[rtype] = box
@@ -404,6 +407,17 @@ class GenerateReportsDialog(QDialog):
             return report_runner.filter_enabled(data)
         return data
 
+    @staticmethod
+    def _read_profile_text(profile_folder, filename):
+        """Text of a profile file, or None when missing or unreadable."""
+        try:
+            path = os.path.join(profile_folder, filename)
+            if not os.path.isfile(path):
+                return None
+            return report_runner.modlist_utils.read_text_lenient(path)
+        except Exception:
+            return None
+
     def _resolve_side(self, label, picker):
         """Return a ListSide, or None after warning the user."""
         kind, name = picker.selection()
@@ -418,7 +432,12 @@ class GenerateReportsDialog(QDialog):
                     f"{label}: could not export profile '{name}'\n\n{e}"
                 )
                 return None
-            return report_runner.ListSide(name=name, data=data, from_profile=True)
+            profile_folder = exporter_core.profile_dir(self._organizer, name)
+            return report_runner.ListSide(
+                name=name, data=data, from_profile=True,
+                loadorder=self._read_profile_text(profile_folder, "loadorder.txt"),
+                plugins_txt=self._read_profile_text(profile_folder, "plugins.txt"),
+            )
         path = picker.path()
         if not path:
             self._warn(f"{label}: choose a JSON file (or pick a profile).")

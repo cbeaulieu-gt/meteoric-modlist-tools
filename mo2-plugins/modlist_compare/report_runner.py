@@ -7,18 +7,22 @@ the same naming convention as the CLI tools.
 import json
 import os
 from dataclasses import dataclass, field
+from typing import Optional
 
 from ._vendor import (
     coverage_ignore,
     generate_changelog,
     generate_coverage,
     generate_diff,
+    generate_loadorder,
+    loadorder_diff,
     modlist_utils,
 )
 
-REPORT_TYPES = ("coverage", "diff", "changelog", "rebase")
+REPORT_TYPES = ("coverage", "diff", "changelog", "rebase", "loadorder")
 _EXTENSIONS = {
     "coverage": "html", "diff": "html", "changelog": "md", "rebase": "html",
+    "loadorder": "html",
 }
 
 
@@ -32,6 +36,8 @@ class ListSide:
     name: str
     data: list
     from_profile: bool = False  # built from an MO2 profile (exported on demand)
+    loadorder: Optional[str] = None    # raw loadorder.txt text, if available
+    plugins_txt: Optional[str] = None  # raw plugins.txt text, if available
 
 
 @dataclass
@@ -47,7 +53,11 @@ def load_side_from_file(path):
     if not isinstance(data, list):
         raise ValueError("not a modlist export (expected a JSON array)")
     name = os.path.splitext(os.path.basename(path))[0]
-    return ListSide(name=name, data=data, from_profile=False)
+    return ListSide(
+        name=name, data=data, from_profile=False,
+        loadorder=modlist_utils.load_sidecar(path, "loadorder"),
+        plugins_txt=modlist_utils.load_sidecar(path, "plugins"),
+    )
 
 
 def filter_enabled(data):
@@ -87,6 +97,10 @@ def run_reports(list1, list2, report_types, dest_dir, save_exports=True,
     A callback that raises Cancelled aborts the run: the in-progress report
     writes nothing, earlier reports stay, save_exports is skipped, and the
     returned RunResult has cancelled=True.
+
+    The loadorder report needs loadorder text on both sides; with save_exports,
+    profile sides also get their loadorder/plugins sidecars written next to the
+    JSON export.
 
     categories: optional {id: name} map (MO2 categories.dat) for the diff's
     category filter.
@@ -141,6 +155,22 @@ def run_reports(list1, list2, report_types, dest_dir, save_exports=True,
                     list1.data, list2.data, min_confidence=min_confidence,
                     progress=sub_progress,
                 )
+            elif rtype == "loadorder":
+                for side in (list1, list2):
+                    if side.loadorder is None:
+                        raise ValueError(f"{side.name}: no load order data")
+                active = [
+                    loadorder_diff.parse_active(side.plugins_txt)
+                    if side.plugins_txt else None
+                    for side in (list1, list2)
+                ]
+                text = generate_loadorder.generate(
+                    list1.data, list2.data, list1.name, list2.name,
+                    loadorder_diff.parse_loadorder(list1.loadorder),
+                    loadorder_diff.parse_loadorder(list2.loadorder),
+                    active[0], active[1],
+                    min_confidence=min_confidence, progress=sub_progress,
+                )
             else:
                 raise ValueError(f"unknown report type: {rtype}")
             # Post-generation cancel checkpoint for every report type, before
@@ -175,6 +205,18 @@ def run_reports(list1, list2, report_types, dest_dir, save_exports=True,
                 result.written.append(path)
             except Exception as e:
                 result.errors.append(f"export {side.name}: {e}")
+                continue
+            for kind, text in (("loadorder", side.loadorder),
+                               ("plugins", side.plugins_txt)):
+                if text is None:
+                    continue
+                try:
+                    sidecar = modlist_utils.sidecar_path(path, kind)
+                    with open(sidecar, "w", encoding="utf-8", newline="") as f:
+                        f.write(text)
+                    result.written.append(sidecar)
+                except Exception as e:
+                    result.errors.append(f"export {side.name} {kind}: {e}")
     return result
 
 

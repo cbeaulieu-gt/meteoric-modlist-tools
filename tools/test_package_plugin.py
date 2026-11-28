@@ -21,6 +21,12 @@ class TestVendor(unittest.TestCase):
                 self.assertEqual(src, dst, name)
 
 
+class TestVendoredLoadOrder(unittest.TestCase):
+    def test_vendors_loadorder_modules(self):
+        self.assertIn("loadorder_diff.py", package_plugin.VENDORED_MODULES)
+        self.assertIn("generate_loadorder.py", package_plugin.VENDORED_MODULES)
+
+
 class TestBuildZip(unittest.TestCase):
     def test_zip_layout_and_exclusions(self):
         package_plugin.vendor()  # real _vendor/, needed for the zip content
