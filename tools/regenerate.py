@@ -33,6 +33,7 @@ TYPE_SPECS = {
     "diff": ("generate_diff.py", "html"),
     "changelog": ("generate_changelog.py", "md"),
     "rebase": ("generate_coverage.py", "html"),
+    "loadorder": ("generate_loadorder.py", "html"),
 }
 
 # Rebase report stems decorate the source with the base list:
@@ -41,6 +42,11 @@ TYPE_SPECS = {
 REBASE_STEM_RE = re.compile(r"^(?P<source>.+) \(from (?P<base>.+)\)$")
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+
+if SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, SCRIPT_DIR)
+
+from modlist_utils import sidecar_path  # noqa: E402
 
 
 @dataclass
@@ -62,6 +68,18 @@ class Job:
 class Plan:
     jobs: List[Job] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
+
+
+def _missing_sidecar_warning(entry, json_path):
+    """Skip warning when ``json_path``'s load-order sidecar is absent, else None.
+
+    A ``loadorder`` report cannot be regenerated without the sidecars of both
+    lists (the generator exits 1), so callers skip it up front instead.
+    """
+    path = sidecar_path(json_path, "loadorder")
+    if os.path.isfile(path):
+        return None
+    return f"Skipping '{entry}': load order not found ({path})"
 
 
 def _parse_report(entry, folder_path, lists_dir):
@@ -121,6 +139,11 @@ def _parse_report(entry, folder_path, lists_dir):
     source_path = os.path.join(lists_dir, f"{source_list}.json")
     if not os.path.isfile(source_path):
         return None, f"Skipping '{entry}': source list not found ({source_path})"
+
+    if type_label == "loadorder":
+        warning = _missing_sidecar_warning(entry, source_path)
+        if warning:
+            return None, warning
 
     return (
         Job(
@@ -184,8 +207,13 @@ def plan_related(output_root, list_name, lists_dir):
                 # with any skip warnings.
                 if warning:
                     plan.warnings.append(warning)
-                else:
-                    plan.jobs.append(job)
+                    continue
+                if job.report_type == "loadorder":
+                    warning = _missing_sidecar_warning(entry, job.target_path)
+                    if warning:
+                        plan.warnings.append(warning)
+                        continue
+                plan.jobs.append(job)
                 continue
 
             # Sibling folder: keep only reports that actually reference list_name
@@ -199,6 +227,13 @@ def plan_related(output_root, list_name, lists_dir):
                     f"target list not found ({job.target_path})"
                 )
                 continue
+            if job.report_type == "loadorder":
+                warning = _missing_sidecar_warning(
+                    f"{entry}' in '{folder_name}/", job.target_path
+                )
+                if warning:
+                    plan.warnings.append(warning)
+                    continue
             plan.jobs.append(job)
 
     return plan

@@ -185,6 +185,109 @@ class OwnFolderPlanTest(unittest.TestCase):
         self.assertEqual([j.source_list for j in plan.jobs], ["AAA", "ZZZ"])
 
 
+class LoadorderPlanTest(unittest.TestCase):
+    """loadorder reports: recognised type, skipped when a sidecar is missing."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = self._tmp.name
+        self.lists = os.path.join(self.root, "lists")
+        self.output = os.path.join(self.root, "output")
+        os.makedirs(self.lists)
+        os.makedirs(self.output)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _list(self, name, sidecar=True):
+        touch(os.path.join(self.lists, f"{name}.json"), "[]")
+        if sidecar:
+            touch(os.path.join(self.lists, f"{name}.loadorder.txt"), "")
+
+    def _report(self, folder, filename):
+        touch(os.path.join(self.output, folder, filename), "<html>")
+
+    def test_loadorder_report_is_parsed_into_job(self):
+        self._list("Example List 1.1")
+        self._list("Companion List 2.0.1")
+        self._report("Example List 1.1", "Companion List 2.0.1.loadorder.html")
+
+        plan = plan_related(self.output, "Example List 1.1", self.lists)
+
+        self.assertEqual(plan.warnings, [])
+        self.assertEqual(len(plan.jobs), 1)
+        job = plan.jobs[0]
+        self.assertEqual(job.report_type, "loadorder")
+        self.assertEqual(job.script, "generate_loadorder.py")
+        self.assertEqual(job.source_list, "Companion List 2.0.1")
+
+    def test_loadorder_report_skipped_when_source_sidecar_missing(self):
+        self._list("Example List 1.1")
+        self._list("Companion List 2.0.1", sidecar=False)
+        self._report("Example List 1.1", "Companion List 2.0.1.loadorder.html")
+
+        plan = plan_related(self.output, "Example List 1.1", self.lists)
+
+        self.assertEqual(plan.jobs, [])
+        self.assertEqual(len(plan.warnings), 1)
+        self.assertIn("load order not found", plan.warnings[0])
+        self.assertIn("Companion List 2.0.1.loadorder.txt", plan.warnings[0])
+
+    def test_loadorder_report_skipped_when_own_target_sidecar_missing(self):
+        self._list("Example List 1.1", sidecar=False)
+        self._list("Companion List 2.0.1")
+        self._report("Example List 1.1", "Companion List 2.0.1.loadorder.html")
+
+        plan = plan_related(self.output, "Example List 1.1", self.lists)
+
+        self.assertEqual(plan.jobs, [])
+        self.assertEqual(len(plan.warnings), 1)
+        self.assertIn("load order not found", plan.warnings[0])
+        self.assertIn("Example List 1.1.loadorder.txt", plan.warnings[0])
+
+    def test_sibling_loadorder_skipped_when_target_sidecar_missing(self):
+        self._list("PBR 1.5.0")
+        self._list("Example List 1.1", sidecar=False)
+        self._report("Example List 1.1", "PBR 1.5.0.loadorder.html")
+
+        plan = plan_related(self.output, "PBR 1.5.0", self.lists)
+
+        self.assertEqual(plan.jobs, [])
+        self.assertEqual(len(plan.warnings), 1)
+        self.assertIn("Example List 1.1.loadorder.txt", plan.warnings[0])
+
+    def test_sibling_loadorder_planned_when_sidecars_present(self):
+        self._list("PBR 1.5.0")
+        self._list("Example List 1.1")
+        self._report("Example List 1.1", "PBR 1.5.0.loadorder.html")
+
+        plan = plan_related(self.output, "PBR 1.5.0", self.lists)
+
+        self.assertEqual(plan.warnings, [])
+        self.assertEqual(len(plan.jobs), 1)
+
+    def test_loadorder_wrong_extension_skipped(self):
+        self._list("Example List 1.1")
+        self._list("Companion List 2.0.1")
+        self._report("Example List 1.1", "Companion List 2.0.1.loadorder.md")
+
+        plan = plan_related(self.output, "Example List 1.1", self.lists)
+
+        self.assertEqual(plan.jobs, [])
+        self.assertEqual(len(plan.warnings), 1)
+        self.assertIn("expects .html", plan.warnings[0])
+
+    def test_other_report_types_do_not_need_sidecars(self):
+        self._list("Example List 1.1", sidecar=False)
+        self._list("Companion List 2.0.1", sidecar=False)
+        self._report("Example List 1.1", "Companion List 2.0.1.coverage.html")
+
+        plan = plan_related(self.output, "Example List 1.1", self.lists)
+
+        self.assertEqual(plan.warnings, [])
+        self.assertEqual(len(plan.jobs), 1)
+
+
 class AvailableFoldersTest(unittest.TestCase):
     def test_lists_subdirectories_sorted(self):
         with tempfile.TemporaryDirectory() as root:
