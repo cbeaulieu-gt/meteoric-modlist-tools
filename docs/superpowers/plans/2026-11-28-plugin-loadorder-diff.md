@@ -141,7 +141,7 @@ Expected: PASS.
   def attach_owners(rows: list[PluginRow], old_data: list, new_data: list,
                     min_confidence: float = 0.80, progress=None) -> None
   ```
-  Mutates `row.owner`. Owner lookup: plugin `name_key` → mod whose `plugins` contains it; for removed rows use the old list, otherwise the new list (fall back to the old list when the new list has no owner). A filename shipped by two mods is owned by the **later** one in export order (MO2 conflict winner; verify direction against `FORMAT_SPECIFICATION.md` § exporter ordering, and record the finding in the docstring). Versions come from `get_version`; `old_version`/`new_version` are set only when `match_mods` pairs the mod across lists, so a renamed mod keeps its identity. `section` is the mod's `separator` field.
+  Mutates `row.owner`. Owner lookup: plugin `name_key` → mod whose `plugins` contains it; for removed rows use the old list, otherwise the new list (fall back to the old list when the new list has no owner). A filename shipped by two mods is owned by the **later** one in export order (MO2 conflict winner; verify direction against `FORMAT_SPECIFICATION.md` § exporter ordering, and record the finding in the docstring). Versions come from `get_version`; `old_version`/`new_version` are set only when `match_mods` pairs the mod across lists, so a renamed mod keeps its identity. `section` is the mod's `separatorName` field.
 
 - [ ] **Step 1: Write failing tests** (fixtures: small lists of `{"type":"mod","modName":..., "plugins":[...], "separator":..., "general":{"version":...}}` dicts, copying the shape from `examples/lists/*.json`)
   - `test_owner_from_new_list_with_version_change` (mod `Patches` v1 → v2 owns inserted `Patch B.esp`; `owner.old_version`/`new_version` set).
