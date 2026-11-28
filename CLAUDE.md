@@ -55,7 +55,7 @@ The reader sees the message that ends your turn — not your thinking, raw tool 
 
 ## Project Structure
 
-The three generators and `modlist_utils.py` live together in `tools/` so the scripts can import the shared module as a sibling (`from modlist_utils import ...`); `tools/` also holds `nexus_bbcode_editor.html`, the standalone editor page for the plugin's Nexus description, which nothing imports and you open directly in a browser. `lists/` (your inputs) and `output/` (your reports) are shared by all three tools and are gitignored — only their `.gitkeep` placeholders are tracked. `examples/` ships the synthetic fixtures and their committed sample output instead, so the toolkit is runnable and testable without any real modlist data.
+The generators and `modlist_utils.py` live together in `tools/` so the scripts can import the shared module as a sibling (`from modlist_utils import ...`); `tools/` also holds `nexus_bbcode_editor.html`, the standalone editor page for the plugin's Nexus description, which nothing imports and you open directly in a browser. `lists/` (your inputs) and `output/` (your reports) are shared by all the tools and are gitignored — only their `.gitkeep` placeholders are tracked. `examples/` ships the synthetic fixtures and their committed sample output instead, so the toolkit is runnable and testable without any real modlist data.
 
 ## JSON Format
 
@@ -63,7 +63,7 @@ All modlist files follow the format documented in [FORMAT_SPECIFICATION.md](mo2-
 
 ## The Tools
 
-All three report generators import shared logic from [modlist_utils.py](tools/modlist_utils.py) (data loading, mod matching, version cleaning, name normalization). No third-party dependencies — standard library only.
+All the report generators import shared logic from [modlist_utils.py](tools/modlist_utils.py) (data loading, mod matching, version cleaning, name normalization). No third-party dependencies — standard library only.
 
 - **`generate_changelog.py`** — markdown changelog: added/removed mods (grouped by section) and version updates. It does not report moves — that's the diff tool.
 - **`generate_coverage.py`** — what a **target** list is missing or behind on versus a **source**: per-mod states with glyphs, a `% covered` badge, interactive `--serve` mode (click-to-ignore), and `--base` update mode for derived lists. Design: [docs/design/2026-07-03-base-update-coverage-design.md](docs/design/2026-07-03-base-update-coverage-design.md).
@@ -76,12 +76,12 @@ Cross-cutting facts to know before editing:
 
 - **Output naming** (`<dir>/<second-list>/<first-list>.<type>.<ext>`) is produced by `modlist_utils.resolve_output_path` and *parsed back* by `regenerate.py`; the MO2 plugin writes through the same function. Changing the convention touches all three.
 - **Ignore file** (`output/<target>/.coverage-ignore.txt`, keyed by normalized name): static runs and `/regenerate` only **read** it; only `--serve` **writes** it.
-- **Major separators** (dash-wrapped names like `---------- BASE ----------`) render as full-width divider bands in both HTML reports; `is_major_separator` / `major_display_name` live in [modlist_utils.py](tools/modlist_utils.py) and are shared by both generators.
+- **Major separators** (dash-wrapped names like `---------- BASE ----------`) render as full-width divider bands in all HTML reports; `is_major_separator` / `major_display_name` live in [modlist_utils.py](tools/modlist_utils.py) and are shared by the generators.
 - **Slash commands** `/regenerate` and `/serve-coverage` are defined in `.claude/commands/*.md`. Each resolves the toolkit root itself (`$MODLIST_TOOLS_ROOT` → `$CLAUDE_PLUGIN_ROOT` → the current directory), while `lists/` and `output/` always resolve against the current directory (the user's modlist workspace), never the toolkit root. If a command misbehaves, start there.
 
 ### Modlist Compare plugin — `mo2-plugins/modlist_compare/`
 
-The MO2 plugin that both produces the JSON exports and runs the same three generators from inside MO2 (requires MO2 2.5.0+, PyQt6). User docs: [the plugin README](mo2-plugins/modlist_compare/README.md); architecture: [docs/design/2026-08-06-modlist-compare-plugin-design.md](docs/design/2026-08-06-modlist-compare-plugin-design.md). Use the `mo2-api` skill for any plugin work.
+The MO2 plugin that both produces the JSON exports and runs the same generators from inside MO2 (requires MO2 2.5.0+, PyQt6). User docs: [the plugin README](mo2-plugins/modlist_compare/README.md); architecture: [docs/design/2026-08-06-modlist-compare-plugin-design.md](docs/design/2026-08-06-modlist-compare-plugin-design.md). Use the `mo2-api` skill for any plugin work.
 
 - [`exporter_core.py`](mo2-plugins/modlist_compare/exporter_core.py) and [`report_runner.py`](mo2-plugins/modlist_compare/report_runner.py) are Qt-free, and `mobase` is only imported lazily inside `export_modlist` — so both are unit-tested outside MO2.
 - `report_runner.py` calls each generator's pure `generate(...) → str` entry function (the same one `main()` uses) and writes through `resolve_output_path`, so plugin and CLI output naming can never drift.
@@ -117,7 +117,7 @@ Pure-waterfall matching only — there are no ignore/alias/compendium config fil
 **MO2 is case-insensitive about mod, separator, and plugin names** — one list cannot hold both `Core` and `CORE`, and the same separator can be spelled differently in two exports. So **every name equality test in this repo is case-insensitive**; a recapitalized name must never read as one added plus one removed.
 
 - `modlist_utils.name_key(name)` — the identity key: `strip().casefold()`, nothing else. Use it for any dict key, set member, or `==` between two names (`same_name(a, b)` is the shorthand). Distinct from `normalize_name` / `normalize_name_strict`, which *also* strip version and edition suffixes — those are for fuzzy matching, `name_key` for identity.
-- Separator names go through `name_key` everywhere sections are keyed, grouped, or matched, in all three generators; mod names, plugin filenames, and `installationFile` are lowercased by their own normalizers.
+- Separator names go through `name_key` everywhere sections are keyed, grouped, or matched, in every generator; mod names, plugin filenames, and `installationFile` are lowercased by their own normalizers.
 - Where names are only *displayed*, keep the source list's own spelling — key on `name_key`, but show the raw name. Case variants collapsing onto one entry keep the first spelling seen.
 
 ## Version Cleaning
