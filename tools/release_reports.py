@@ -143,10 +143,17 @@ def generate_reports(old_path, new_path, out_dir, min_confidence=0.80):
     os.makedirs(out_dir, exist_ok=True)
     for name in REPORT_NAMES:
         path = os.path.join(out_dir, name)
-        if name in texts:
-            _write(path, texts[name])
-        elif os.path.exists(path):
-            os.remove(path)  # stale copy from an earlier --force run
+        try:
+            if name in texts:
+                _write(path, texts[name])
+            elif os.path.exists(path):
+                os.remove(path)  # stale copy from an earlier --force run
+        except OSError as e:
+            if name != "loadorder.html":
+                raise
+            # Optional report: a locked/read-only file must not abort the run.
+            print(f"Skipping loadorder.html: {e}")
+            texts.pop(name, None)
     return texts
 
 
@@ -250,6 +257,25 @@ def insert_entry(text, version, entry):
     return "\n".join(lines) + "\n"
 
 
+def drop_loadorder_link(text, version):
+    """Return ``text`` without the generated ``Load order diff`` bullet in the
+    ``## Version <version>`` section. Only the exact line ``render_entry``
+    emits is removed; hand-edited text and other versions are untouched."""
+    bullet = re.compile(
+        r"^- \[Load order diff\]\([^)\s]*changelog/v%s/loadorder\.html\)"
+        r" — plugin load-order changes$" % re.escape(version))
+    lines = text.split("\n")
+    start = next((i for i, l in enumerate(lines)
+                  if re.match(rf"^## Version {re.escape(version)}\s*$", l)), None)
+    if start is None:
+        return text
+    end = next((i for i in range(start + 1, len(lines))
+                if HEADING_RE.match(lines[i])), len(lines))
+    kept = [l for i, l in enumerate(lines)
+            if not (start < i < end and bullet.match(l))]
+    return "\n".join(kept)
+
+
 def write_github_output(version):
     """Append ``version=<version>`` to $GITHUB_OUTPUT when running in Actions."""
     path = os.environ.get("GITHUB_OUTPUT")
@@ -316,7 +342,14 @@ def main(argv=None):
                          has_loadorder_report=("loadorder.html" in texts))
     updated = insert_entry(existing, version, entry)
     if updated is None:
-        print(f"{changelog_path} already has a 'Version {version}' section; left untouched")
+        # An earlier run may have linked a loadorder.html that no longer exists.
+        cleaned = (existing if "loadorder.html" in texts
+                   else drop_loadorder_link(existing, version))
+        if cleaned != existing:
+            _write(changelog_path, cleaned.replace("\n", "\r\n") if crlf else cleaned)
+            print(f"Removed the dead load-order link from 'Version {version}' in {changelog_path}")
+        else:
+            print(f"{changelog_path} already has a 'Version {version}' section; left untouched")
     else:
         _write(changelog_path, updated.replace("\n", "\r\n") if crlf else updated)
         print(f"Inserted 'Version {version}' skeleton into {changelog_path}")
