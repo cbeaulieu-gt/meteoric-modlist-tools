@@ -651,6 +651,12 @@ details.ex summary {
     max-height: 260px; overflow: auto; margin-top: 2px; padding: 6px 10px;
     background: #0f1830; border: 1px solid #1a4a7a; border-radius: 4px;
 }
+.ex-bulk { display: flex; gap: 6px; padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid #1a4a7a; }
+.ex-bulk button {
+    flex: 1; cursor: pointer; font-family: inherit; font-size: 12px; padding: 3px 6px;
+    background: #0f3460; color: #e0e0e0; border: 1px solid #1a4a7a; border-radius: 3px;
+}
+.ex-bulk button:hover { background: #16498a; }
 .ex-list label { display: block; padding: 2px 0; white-space: nowrap; cursor: pointer; }
 
 /* When hiding unchanged mods, collapse those rows (section headers stay) */
@@ -697,14 +703,19 @@ def _change_types(change):
 
 
 def _exclusion_dropdown(cls, label, options):
-    """A checkbox dropdown of (value, display) options; empty when there are none."""
+    """A checkbox dropdown of (value, display) options; empty when there are none.
+
+    Checked options are shown, unchecked ones hidden; every option starts checked.
+    """
     if not options:
         return ""
     items = "".join(
-        f'<label><input type="checkbox" value="{_esc(v)}"> {_esc(d)}</label>'
+        f'<label><input type="checkbox" value="{_esc(v)}" checked> {_esc(d)}</label>'
         for v, d in options)
     return (f'<details class="ex {cls}"><summary data-label="{label}">{label}</summary>'
-            f'<div class="ex-list">{items}</div></details>')
+            f'<div class="ex-list"><div class="ex-bulk">'
+            f'<button type="button" data-all="1">Check all</button>'
+            f'<button type="button" data-all="0">Uncheck all</button></div>{items}</div></details>')
 
 
 def render_html(rows, old_name, new_name, summary, categories=None):
@@ -779,7 +790,7 @@ def render_html(rows, old_name, new_name, summary, categories=None):
         'aria-label="Clear filter" hidden>&times;</button>'
         '</div>'
     )
-    # Exclusions: comma-separated text (any term hides) and/or checkbox dropdowns.
+    # Exclusions: comma-separated text (any term hides); checkbox dropdowns show what is checked.
     parts.append(
         '<div class="ex-row">'
         '<input type="search" id="ex-mods" class="filter-input" autocomplete="off" '
@@ -828,14 +839,14 @@ def render_html(rows, old_name, new_name, summary, categories=None):
     parts.append(
         "function csv(id){var e=document.getElementById(id);"
         "return e?e.value.toLowerCase().split(',').map(function(s){return s.trim();}).filter(Boolean):[];}"
-        "function ticked(c){return Array.prototype.map.call("
-        "document.querySelectorAll('.'+c+' input:checked'),function(i){return i.value;});}"
+        "function unticked(c){return Array.prototype.map.call("
+        "document.querySelectorAll('.'+c+' input:not(:checked)'),function(i){return i.value;});}"
         "function hits(s,l){return l.some(function(t){return s.indexOf(t)!==-1;});}"
         "function filterMods(q){"
         "var terms=(q||'').trim().toLowerCase().split(/\\s+/).filter(Boolean);"
         "var off=Array.prototype.map.call(document.querySelectorAll('.type-chip:not(.on)'),"
         "function(c){return c.getAttribute('data-type');});"
-        "var xm=csv('ex-mods'),xg=csv('ex-groups'),xs=ticked('ex-sec'),xc=ticked('ex-cat'),xk=csv('ex-cats');"
+        "var xm=csv('ex-mods'),xg=csv('ex-groups'),xs=unticked('ex-sec'),xc=unticked('ex-cat'),xk=csv('ex-cats');"
         "var active=terms.length>0||off.length>0||xm.length>0||xg.length>0||xs.length>0||xc.length>0||xk.length>0||document.body.classList.contains('hide-unchanged');"
         "document.querySelectorAll('[data-names]').forEach(function(row){"
         "var hide=false,names=row.getAttribute('data-names').split('\\n');"
@@ -845,7 +856,7 @@ def render_html(rows, old_name, new_name, summary, categories=None):
         "if(!hide&&t&&off.length)hide=t.split(' ').every(function(x){return off.indexOf(x)>-1;});"
         "var sec=row.dataset.sec||'';"
         "if(!hide)hide=hits(row.dataset.secl||'',xg)||xs.indexOf(sec)>-1;"
-        "if(!hide&&xc.length)hide=(row.dataset.cat||'').split(' ').some(function(c){return xc.indexOf(c)>-1;});"
+        "if(!hide&&xc.length)hide=(row.dataset.cat||'').split(' ').every(function(c){return xc.indexOf(c)>-1;});"
         "if(!hide&&xk.length)hide=(row.dataset.catn||'').split('\\n').some(function(n){return hits(n,xk);});"
         "row.classList.toggle('filter-hidden',hide);});"
         "applySectionVisibility(active);}"
@@ -879,10 +890,21 @@ def render_html(rows, old_name, new_name, summary, categories=None):
         "c.addEventListener('click',function(){c.classList.toggle('on');refilter();});});"
         "['ex-mods','ex-groups','ex-cats'].forEach(function(id){var e=document.getElementById(id);"
         "if(e)e.addEventListener('input',refilter);});"
-        "document.querySelectorAll('details.ex').forEach(function(d){"
-        "d.addEventListener('change',function(){"
-        "var n=d.querySelectorAll('input:checked').length,s=d.querySelector('summary');"
-        "s.textContent=s.getAttribute('data-label')+(n?' ('+n+')':'');refilter();});});"
+        # Dropdowns: checked = shown. Only one open at a time; a click outside or Esc closes.
+        "var dds=document.querySelectorAll('details.ex');"
+        "function closeDds(except){dds.forEach(function(x){if(x!==except)x.open=false;});}"
+        "dds.forEach(function(d){"
+        "function sync(){var all=d.querySelectorAll('input[type=checkbox]').length,"
+        "n=d.querySelectorAll('input:checked').length,s=d.querySelector('summary');"
+        "s.textContent=s.getAttribute('data-label')+(n<all?' ('+n+'/'+all+')':'');refilter();}"
+        "d.addEventListener('toggle',function(){if(d.open)closeDds(d);});"
+        "d.addEventListener('change',sync);"
+        "d.querySelectorAll('.ex-bulk button').forEach(function(b){"
+        "b.addEventListener('click',function(){var on=b.getAttribute('data-all')==='1';"
+        "d.querySelectorAll('input[type=checkbox]').forEach(function(i){i.checked=on;});sync();});});});"
+        "document.addEventListener('click',function(e){"
+        "dds.forEach(function(x){if(x.open&&!x.contains(e.target))x.open=false;});});"
+        "document.addEventListener('keydown',function(e){if(e.key==='Escape')closeDds(null);});"
     )
     parts.append("</script>")
 

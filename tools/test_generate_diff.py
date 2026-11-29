@@ -139,9 +139,9 @@ class FilterControlsTest(unittest.TestCase):
     def test_exclusion_controls(self):
         self.assertIn('id="ex-mods"', self.html)
         self.assertIn('id="ex-groups"', self.html)
-        self.assertIn('<input type="checkbox" value="custom animations">', self.html)
-        self.assertIn('<input type="checkbox" value="2">', self.html)
-        self.assertIn('<input type="checkbox" value="none">', self.html)
+        self.assertIn('<input type="checkbox" value="custom animations" checked>', self.html)
+        self.assertIn('<input type="checkbox" value="2" checked>', self.html)
+        self.assertIn('<input type="checkbox" value="none" checked>', self.html)
 
     def test_category_names(self):
         sec = DiffRow(is_section=True, section_match=SectionMatch("S", "S", ChangeType.UNCHANGED))
@@ -149,16 +149,24 @@ class FilterControlsTest(unittest.TestCase):
                       right_mod={"modName": "Walk", "general": {"category": '"5,"'}})
         names = {"5": "Animations"}
         html_ = render_html([sec, row], "Old", "New", _summary(), names)
-        self.assertIn('<input type="checkbox" value="5"> Animations</label>', html_)
+        self.assertIn('<input type="checkbox" value="5" checked> Animations</label>', html_)
         self.assertIn('id="ex-cats"', html_)
         self.assertIn('data-catn="animations"', html_)
         plain = render_html([sec, row], "Old", "New", _summary())
         self.assertNotIn('id="ex-cats"', plain)
         self.assertNotIn("data-catn", plain)
-        self.assertIn('<input type="checkbox" value="5"> 5</label>', plain)
+        self.assertIn('<input type="checkbox" value="5" checked> 5</label>', plain)
 
     def test_no_dropdown_without_data(self):
         self.assertNotIn('class="ex-list"', render_html([], "Old", "New", _summary()))
+
+    def test_dropdowns_have_bulk_buttons_and_are_exclusive(self):
+        n = self.html.count('<details class="ex ')
+        self.assertGreater(n, 0)
+        self.assertEqual(self.html.count('data-all="1">Check all</button>'), n)
+        self.assertEqual(self.html.count('data-all="0">Uncheck all</button>'), n)
+        self.assertIn("closeDds", self.html)
+        self.assertIn("input:not(:checked)", self.html)
 
     def test_filter_js(self):
         self.assertIn("dataset.types", self.html)
@@ -171,7 +179,7 @@ class FilterControlsTest(unittest.TestCase):
                 name, name, ChangeType.UNCHANGED)))
             rows.append(DiffRow(left_mod={"modName": name}, right_mod={"modName": name}))
         html_ = render_html(rows, "Old", "New", _summary())
-        values = re.findall(r'<input type="checkbox" value="([^"]*)"> ', html_)
+        values = re.findall(r'<input type="checkbox" value="([^"]*)" checked> ', html_)
         self.assertEqual(values[:2], ["---------- core ----------", "core"])
         self.assertIn('data-sec="---------- core ----------"', html_)
         self.assertIn('data-sec="core"', html_)
