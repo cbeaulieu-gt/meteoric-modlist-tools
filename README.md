@@ -198,7 +198,8 @@ Each plugin is **inserted** (new only), **removed** (old only), **moved**, or un
 means outside the longest common subsequence of the two orders, so an insertion that merely
 shifts every later index does not flag them. A plugin file rename reads as one removal plus one
 insertion, both showing the same owning mod. Every row names the mod that ships the plugin
-(matched across lists, so a renamed mod keeps its identity), its section, and its version change.
+(matched across lists, so a renamed mod keeps its identity), its section, and its version change. When several mods ship the same plugin, the last enabled one
+in export order owns it (disabled mods never win; if all are disabled, the last of them is shown).
 
 Two views, switchable in the page: **merged** (new order, removed plugins as ghost rows) and
 **side by side** (old | new). **Filters** act on both: change-type chips with counts, section,

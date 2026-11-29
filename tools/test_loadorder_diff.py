@@ -211,6 +211,41 @@ class OwnerTests(unittest.TestCase):
         attach_owners(rows, mods, mods)
         self.assertEqual(rows[0].owner.mod, "High")
 
+    def test_enabled_mod_beats_later_disabled_alternative(self):
+        def mods(ver):
+            return [
+                _mod("Enabled", ["Shared.esp"], section="---- A ----", version=ver, mod_id=1),
+                dict(_mod("Disabled", ["Shared.esp"], section="---- B ----",
+                          version="9.9", mod_id=2), active=False),
+            ]
+        rows = [_row("Shared.esp", "same")]
+        attach_owners(rows, mods("1.0"), mods("2.0"))
+        o = rows[0].owner
+        self.assertEqual((o.mod, o.section), ("Enabled", "---- A ----"))
+        self.assertEqual((o.old_version, o.new_version), ("1.0", "2.0"))
+
+    def test_enabled_later_mod_beats_disabled_earlier_mod(self):
+        mods = [dict(_mod("Off", ["Shared.esp"]), active=False),
+                dict(_mod("On", ["Shared.esp"]), active=True)]
+        rows = [_row("Shared.esp", "same")]
+        attach_owners(rows, mods, mods)
+        self.assertEqual(rows[0].owner.mod, "On")
+
+    def test_all_inactive_owners_fall_back_to_last(self):
+        mods = [dict(_mod("Off1", ["Shared.esp"]), active=False),
+                dict(_mod("Off2", ["Shared.esp"]), active=False)]
+        rows = [_row("Shared.esp", "removed")]
+        attach_owners(rows, mods, [])
+        self.assertEqual(rows[0].owner.mod, "Off2")
+
+    def test_missing_active_key_counts_as_active(self):
+        mods = [_mod("Low", ["Shared.esp"]),
+                dict(_mod("Mid", ["Shared.esp"]), active=False),
+                _mod("High", ["Shared.esp"])]
+        rows = [_row("Shared.esp", "same")]
+        attach_owners(rows, mods, mods)
+        self.assertEqual(rows[0].owner.mod, "High")
+
     def test_renamed_mod_keeps_owner_identity(self):
         old = [_mod("Old Name", ["Thing.esp"], version="1.0", mod_id=99)]
         new = [_mod("New Name", ["Thing.esp"], version="1.1", mod_id=99)]

@@ -229,17 +229,27 @@ class Owner:
 
 
 def _owner_index(mods):
-    """plugin name_key -> mod dict; the later mod in export order wins.
+    """plugin name_key -> mod dict; the last *active* mod in export order wins.
 
     The export (``allModsByProfilePriority`` / reversed ``modlist.txt``) lists
     lowest priority first, so a later mod has higher priority and wins file
     conflicts in MO2. Verified against exporter_core.py (modlist.txt is
     highest-first and is reversed on export) and FORMAT_SPECIFICATION.md.
+
+    Disabled mods (``active: false``) are in the export but cannot win a file
+    conflict, so they never beat an active mod, wherever they sit. A mod with
+    no ``active`` key counts as active. If every mod shipping a plugin is
+    disabled, the last of them owns it, so the plugin still gets an owner.
     """
     index = {}
     for mod in mods:
+        active = mod.get("active", True) is not False
         for key in plugin_set(mod):
-            index[name_key(key)] = mod
+            k = name_key(key)
+            held = index.get(k)
+            if held is not None and not active and held.get("active", True) is not False:
+                continue  # a disabled mod never displaces an active owner
+            index[k] = mod
     return index
 
 
@@ -247,8 +257,9 @@ def attach_owners(rows, old_data, new_data, min_confidence=0.80, progress=None):
     """Set ``row.owner`` on each row from the modlists' ``plugins`` arrays.
 
     Removed rows look in the old list; others in the new list, falling back
-    to the old list. A plugin shipped by several mods belongs to the later
-    one in export order (the MO2 conflict winner, see :func:`_owner_index`).
+    to the old list. A plugin shipped by several mods belongs to the last
+    active one in export order (the MO2 conflict winner; disabled mods never
+    beat active ones, see :func:`_owner_index`).
     Versions come from ``get_version``; ``old_version``/``new_version`` are
     set only when ``match_mods`` pairs the mod across lists, so a renamed
     mod keeps its identity. ``section`` is the mod's ``separatorName`` (``NO_SECTION`` when it has none; plugins owned
