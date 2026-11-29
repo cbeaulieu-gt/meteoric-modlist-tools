@@ -89,10 +89,14 @@ td.empty { color: #444; }
 .controls .views { display: flex; gap: 0; }
 td.dim { opacity: 0.25; }
 tr.fold td {
-    text-align: center; color: #6b7a90; font-size: 11px; cursor: pointer;
+    text-align: center; color: #6b7a90; font-size: 11px;
     background: #181830; border-bottom: 1px solid #252540;
 }
-tr.fold:hover td { color: #cbd5e1; }
+tr.fold button {
+    width: 100%; background: none; border: 0; color: inherit;
+    font: inherit; cursor: pointer; padding: 0;
+}
+tr.fold button:hover, tr.fold button:focus-visible { color: #cbd5e1; }
 """
 
 SCRIPT = """
@@ -105,8 +109,9 @@ SCRIPT = """
   function passes(c) {
     var d = c.dataset, f;
     if (!chips[d.status]) return false;
-    f = $('f-section').value; if (f && lc(d.section) !== lc(f)) return false;
-    f = $('f-mod').value; if (f && lc(d.mod) !== lc(f)) return false;
+    // Section/mod compare canonical name_key values (casefolded server-side).
+    f = $('f-section').value; if (f && d.sectionKey !== f) return false;
+    f = $('f-mod').value; if (f && d.modKey !== f) return false;
     f = $('f-type').value; if (f && d.type !== f) return false;
     if ($('f-active').checked && d.active !== '1') return false;
     f = lc($('f-search').value.trim());
@@ -167,24 +172,28 @@ SCRIPT = """
     function flush() {
       if (!run.length) return;
       var members = run, tr = document.createElement('tr'),
-          td = document.createElement('td'), first = members[0].el,
+          td = document.createElement('td'), btn = document.createElement('button'),
+          first = members[0].el,
           allSame = members.every(function (u) {
             return u.cells.every(function (c) { return c.dataset.status === 'same'; }); });
       run = [];
       td.colSpan = first.cells.length;
-      td.textContent = '\\u2026 ' + members.length + ' ' +
+      btn.type = 'button';
+      btn.textContent = '\\u2026 ' + members.length + ' ' +
         (allSame ? 'unchanged' : 'hidden') + ' plugin' +
         (members.length === 1 ? '' : 's') + ' \\u2026';
-      tr.className = 'fold';
-      tr.appendChild(td);
-      tr.addEventListener('click', function () {
+      function expand() {
         members.forEach(function (u) {
           u.el.hidden = false;
           u.cells.forEach(function (c) { c.classList.remove('dim'); });
         });
         tr.remove();
         syncBands(root);
-      });
+      }
+      btn.addEventListener('click', expand);
+      td.appendChild(btn);
+      tr.className = 'fold';
+      tr.appendChild(td);
       first.parentNode.insertBefore(tr, first);
     }
     units.forEach(function (u) { if (u.shown) flush(); else run.push(u); });
@@ -232,11 +241,13 @@ def _attrs(row):
     owner = row.owner
     mod = owner.mod or ""
     name = row.name
-    ext = name.rsplit(".", 1)[1].lower() if "." in name else ""
+    ext = name_key(name.rsplit(".", 1)[1]) if "." in name else ""
     return {
         "status": row.status,
         "section": owner.section,
+        "section-key": name_key(owner.section),
         "mod": mod,
+        "mod-key": name_key(mod),
         "type": ext,
         "text": ("%s %s" % (name, mod)).lower().strip(),
     }
@@ -334,10 +345,11 @@ def _cell(row, side, old_active, new_active):
     active = old_active if side == "left" else new_active
     return (
         '<td class="cell st-%s" %s><span class="idx">%d</span> '
-        '<span class="name">%s</span>%s <span class="mod">%s</span></td>' % (
+        '<span class="name">%s</span>%s <span class="mod">%s</span>%s</td>' % (
             row.status, _attr_html(row, active, _link_id(row)), index,
             escape(row.name, quote=True), _change_html(row),
-            escape(row.owner.mod or "", quote=True)))
+            escape(row.owner.mod or "", quote=True),
+            _version_html(row.owner)))
 
 
 def _render_view_b(rows, old_active, new_active):
@@ -351,18 +363,22 @@ def _render_view_b(rows, old_active, new_active):
 
 
 def _option_values(values):
-    """Distinct values by ``name_key`` (first spelling kept), sorted case-insensitively."""
+    """Distinct ``(name_key, first spelling)`` pairs, sorted by key."""
     first = {}
     for value in values:
         first.setdefault(name_key(value), value)
-    return [first[k] for k in sorted(first)]
+    return [(k, first[k]) for k in sorted(first)]
 
 
 def _select(element_id, label, values):
-    """A labelled filter ``<select>`` with a leading empty "All" option."""
+    """A labelled filter ``<select>`` with a leading empty "All" option.
+
+    Option values are the canonical ``name_key`` (what the rows' ``data-*-key``
+    attributes carry); labels keep the first-seen display spelling.
+    """
     options = "".join(
-        '<option value="%s">%s</option>' % (escape(v, quote=True), escape(v, quote=True))
-        for v in values)
+        '<option value="%s">%s</option>' % (escape(k, quote=True), escape(v, quote=True))
+        for k, v in values)
     return '<label>%s <select id="%s"><option value="">All</option>%s</select></label>' % (
         label, element_id, options)
 

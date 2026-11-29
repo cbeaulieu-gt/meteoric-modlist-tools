@@ -115,6 +115,8 @@ class RenderTests(unittest.TestCase):
         self.assertIn('data-active="1"', row)
         self.assertIn('data-mod="Mod N"', row)
         self.assertIn('data-section="Gameplay"', row)
+        self.assertIn('data-section-key="gameplay"', row)
+        self.assertIn('data-mod-key="mod n"', row)
         self.assertIn('data-text="new1.esp mod n"', row)
 
     def test_active_unknown_is_empty_and_inactive_is_zero(self):
@@ -162,10 +164,19 @@ def _tag_of(out, element_id):
     return re.search(r'<[a-z]+[^>]*id="%s"[^>]*>' % element_id, out).group(0)
 
 
+def _select_block(out, select_id):
+    return re.search(r'<select[^>]*id="%s"[^>]*>(.*?)</select>' % select_id,
+                     out, re.S).group(1)
+
+
 def _options(out, select_id):
-    block = re.search(r'<select[^>]*id="%s"[^>]*>(.*?)</select>' % select_id,
-                      out, re.S).group(1)
-    return re.findall(r'<option value="([^"]*)"', block)
+    return re.findall(r'<option value="([^"]*)"',
+                      _select_block(out, select_id))
+
+
+def _labels(out, select_id):
+    return re.findall(r'<option value="[^"]*">([^<]*)</option>',
+                      _select_block(out, select_id))
 
 
 class FilterBarTests(unittest.TestCase):
@@ -203,20 +214,47 @@ class FilterBarTests(unittest.TestCase):
         out = generate(data, data, "o", "n", [],
                        ["Z.esl", "A.esp", "B.esm", "Skyrim.esm"])
         self.assertEqual(_options(out, "f-type"), ["", "esl", "esm", "esp"])
-        # Case-variant sections collapse to the first spelling seen, sorted
-        # case-insensitively, with the unowned section listed.
+        # Case-variant sections collapse to one option: the value is the
+        # canonical name_key, the label the first spelling seen; sorted by key,
+        # with the unowned section listed.
         self.assertEqual(_options(out, "f-section"),
-                         [""] + sorted([UNOWNED_SECTION, "core", "Gameplay"],
-                                       key=str.casefold))
+                         [""] + sorted([UNOWNED_SECTION.casefold(), "core",
+                                        "gameplay"]))
+        self.assertEqual(_labels(out, "f-section"),
+                         ["All"] + [dict((v.casefold(), v) for v in
+                                         [UNOWNED_SECTION, "core", "Gameplay"])[k]
+                                    for k in sorted([UNOWNED_SECTION.casefold(),
+                                                     "core", "gameplay"])])
         self.assertEqual(_options(out, "f-mod"),
-                         ["", "Alpha", "beta", "zeta"])
+                         ["", "alpha", "beta", "zeta"])
+        self.assertEqual(_labels(out, "f-mod"),
+                         ["All", "Alpha", "beta", "zeta"])
+
+    def test_casefold_equal_names_share_one_option_and_matching_keys(self):
+        # 'STRASSE'.lower() != 'Straße'.lower(), but they are name_key-equal.
+        data = [_mod("MOD", ["A.esp"], section="STRASSE"),
+                _mod("mod", ["B.esp"], section="Straße")]
+        out = generate(data, data, "o", "n", [], ["A.esp", "B.esp"])
+        self.assertEqual(_options(out, "f-section"), ["", "strasse"])
+        self.assertEqual(_labels(out, "f-section"), ["All", "STRASSE"])
+        self.assertEqual(_options(out, "f-mod"), ["", "mod"])
+        view = _view(out, "view-a")
+        self.assertEqual(view.count('data-section-key="strasse"'), 2)
+        self.assertEqual(view.count('data-mod-key="mod"'), 2)
+        # Display spelling stays on data-section; JS never lowercases sections.
+        self.assertIn('data-section="STRASSE"', view)
+        script = generate_loadorder.SCRIPT
+        self.assertIn("d.sectionKey !== f", script)
+        self.assertIn("d.modKey !== f", script)
+        self.assertNotIn("d.section)", script)
 
     def test_filter_option_values_are_escaped(self):
         data = [_mod('M "q" <i>', ["A.esp"], section='S <s>')]
         out = generate(data, data, "o", "n", [], ["A.esp"])
         self.assertNotIn("<i>", out)
         self.assertNotIn("<s>", out)
-        self.assertIn('value="M &quot;q&quot; &lt;i&gt;"', out)
+        # Value is the casefolded key, label the display spelling; both escaped.
+        self.assertIn('value="m &quot;q&quot; &lt;i&gt;">M &quot;q&quot; &lt;i&gt;<', out)
 
     def test_context_default_rendered(self):
         out = _render(context=5)
@@ -236,6 +274,13 @@ class FilterBarTests(unittest.TestCase):
         self.assertIn("FILTER-MODE", script)
         self.assertIn("chips.same && (plain ? passes(c) : dist[k] <= ctx)", script)
 
+    def test_script_fold_rows_use_a_native_button(self):
+        script = generate_loadorder.SCRIPT
+        self.assertIn("createElement('button')", script)
+        self.assertIn("btn.type = 'button'", script)
+        self.assertIn("btn.addEventListener('click', expand)", script)
+        self.assertNotIn("innerHTML", script)
+
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_script_is_syntactically_valid_javascript(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -252,6 +297,18 @@ class FilterBarTests(unittest.TestCase):
         self.assertNotIn('href="http', out)
         self.assertNotIn("http://", out)
         self.assertNotIn("https://", out)
+
+
+class VersionBadgeTests(unittest.TestCase):
+    def test_view_b_cells_show_version_change_badge(self):
+        out = _render()
+        view = _view(out, "view-b")
+        self.assertIn('<span class="ver">1.0 → 1.1</span>', view)
+        # Mod A (1.0 -> 1.1) owns A.esp and B.esp (B appears on both sides).
+        self.assertGreaterEqual(view.count('class="ver"'), 3)
+        cells = [c for c in view.split("</td>") if "New1.esp" in c]
+        self.assertEqual(len(cells), 1)
+        self.assertNotIn('class="ver"', cells[0])
 
 
 class ActiveAttributeTests(unittest.TestCase):
