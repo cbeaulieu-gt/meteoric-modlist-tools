@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -505,6 +506,33 @@ class TestExportLoadorderSidecars(unittest.TestCase):
             exporter_core.export_loadorder_sidecars(prof, json_path)
             self.assertEqual(self._read(lo), b"*A.esp\r\n*B.esp\r\n")
             self.assertEqual(self._read(pl), b"A.esp\r\n")
+
+    def test_failure_collected_and_earlier_copies_kept(self):
+        import shutil
+        real_copy = shutil.copyfile
+
+        def flaky(src, dest, *a, **kw):
+            if dest.endswith(".plugins.txt"):
+                raise PermissionError("locked")
+            return real_copy(src, dest, *a, **kw)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            prof = self._profile(tmp)
+            json_path = os.path.join(tmp, "List.json")
+            errors = []
+            with mock.patch("shutil.copyfile", flaky):
+                written = exporter_core.export_loadorder_sidecars(
+                    prof, json_path, errors=errors)
+            self.assertEqual(written, [os.path.join(tmp, "List.loadorder.txt")])
+            self.assertEqual(len(errors), 1)
+            self.assertIn("locked", errors[0])
+
+    def test_failure_raises_without_errors_list(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prof = self._profile(tmp)
+            json_path = os.path.join(tmp, "missing-dir", "List.json")
+            with self.assertRaises(OSError):
+                exporter_core.export_loadorder_sidecars(prof, json_path)
 
     def test_sidecar_names_follow_json_name(self):
         with tempfile.TemporaryDirectory() as tmp:

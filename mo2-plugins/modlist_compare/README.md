@@ -38,7 +38,7 @@ the profile's `loadorder.txt` (and `plugins.txt`, if present) next to the JSON a
 `<name>.loadorder.txt` / `<name>.plugins.txt`, for the Load order report; a profile without
 `loadorder.txt` gets the JSON only. Existing sidecars are never deleted: if the profile has a
 `loadorder.txt` but no `plugins.txt`, an older `<name>.plugins.txt` stays beside the new
-`.loadorder.txt`, and the report's Active-only filter would use that stale activation data.
+`.loadorder.txt`, and the report's Active-only filter would use that stale activation data. If a sidecar copy fails, the JSON still saves and the confirmation adds a "Load order files could not be written" line.
 
 ### Modlist Compare ▸ Generate Reports…
 
@@ -58,7 +58,7 @@ Opens a dialog:
   - *Load order* — plugins inserted, moved, and removed between the two lists, tied to their
     owning mods (HTML). Needs each side's `loadorder.txt`: read straight from the profile folder
     for profile sides, from the `<name>.loadorder.txt` sidecar next to the JSON for file sides;
-    a side without one fails only this report.
+    a side without one, or with an unreadable one, fails only this report.
   - *Rebase* — a worklist of only what changed in a base update (HTML); see
     [Rebase worklist](#rebase-worklist).
 - **Previous base** — a JSON file, used only by the Rebase report.

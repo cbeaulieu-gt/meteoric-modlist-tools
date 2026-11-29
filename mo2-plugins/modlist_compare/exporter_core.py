@@ -174,12 +174,16 @@ def export_modlist(organizer):
     return modlist_data
 
 
-def export_loadorder_sidecars(profile_folder, json_path):
+def export_loadorder_sidecars(profile_folder, json_path, errors=None):
     """Copy the profile's loadorder.txt (and plugins.txt) next to json_path.
 
     Files are copied byte-for-byte to ``sidecar_path(json_path, kind)``.
     A profile without loadorder.txt writes nothing; plugins.txt is optional.
     Returns the written paths.
+
+    With ``errors`` (a list), an OSError on one copy is appended to it as text
+    and the remaining copies still run, so paths already written are not lost;
+    without it the first OSError propagates.
 
     Existing sidecars are never deleted when the profile lacks the matching
     source file. In particular, if loadorder.txt exists but plugins.txt does
@@ -198,7 +202,13 @@ def export_loadorder_sidecars(profile_folder, json_path):
                 return []
             continue
         dest = sidecar_path(json_path, kind)
-        shutil.copyfile(src, dest)
+        try:
+            shutil.copyfile(src, dest)
+        except OSError as e:
+            if errors is None:
+                raise
+            errors.append(f"{filename}: {e}")
+            continue
         written.append(dest)
     return written
 

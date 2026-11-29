@@ -514,6 +514,43 @@ class TestLoadOrderReport(unittest.TestCase):
         self.assertEqual(example.loadorder.splitlines()[:2], ["Skyrim.esm", "Update.esm"])
         self.assertIsNone(example.plugins_txt)
 
+    def test_unreadable_sidecar_keeps_json_side_and_other_reports(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("Old", "New"):
+                with open(os.path.join(tmp, name + ".json"), "w",
+                          encoding="utf-8") as f:
+                    json.dump(_side(OLD_LIST).data, f)
+                with open(os.path.join(tmp, name + ".loadorder.txt"), "w",
+                          encoding="utf-8", newline="") as f:
+                    f.write("A.esp\n")
+            real = report_runner.modlist_utils.read_text_lenient
+
+            def flaky(path):
+                if "New.loadorder" in path:
+                    raise PermissionError("locked")
+                return real(path)
+
+            with mock.patch.object(
+                    report_runner.modlist_utils, "read_text_lenient", flaky):
+                old = report_runner.load_side_from_file(
+                    os.path.join(tmp, "Old.json"))
+                new = report_runner.load_side_from_file(
+                    os.path.join(tmp, "New.json"))
+            self.assertEqual(old.loadorder, "A.esp\n")
+            self.assertIsNone(old.loadorder_error)
+            self.assertIsNone(new.loadorder)
+            self.assertIn("locked", new.loadorder_error)
+            self.assertTrue(new.data)
+            out = os.path.join(tmp, "out")
+            result = report_runner.run_reports(
+                old, new, ["loadorder", "changelog"], out, save_exports=False)
+            self.assertEqual(len(result.errors), 1)
+            self.assertTrue(result.errors[0].startswith("loadorder:"))
+            self.assertIn("New: could not read load order:", result.errors[0])
+            self.assertIn("locked", result.errors[0])
+            self.assertEqual(len(result.written), 1)
+            self.assertTrue(result.written[0].endswith(".changelog.md"))
+
     def test_save_exports_writes_sidecars_for_profile_sides(self):
         a = _lo_side("Base", "A.esp\r\nB.esp\r\n", "*A.esp\r\n",
                      from_profile=True)

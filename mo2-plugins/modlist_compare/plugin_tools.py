@@ -70,15 +70,23 @@ class ExportModlistTool(_BaseTool):
                 f"Total mods: {len(modlist_data)}"
             )
             # The JSON is already written; a sidecar problem must not mask it.
+            sidecars = []
+            sidecar_errors = []
             try:
                 sidecars = exporter_core.export_loadorder_sidecars(
-                    self._organizer.profilePath(), save_path
+                    self._organizer.profilePath(), save_path,
+                    errors=sidecar_errors,
                 )
-            except Exception:
-                sidecars = []
+            except Exception as e:
+                sidecar_errors.append(str(e))
             if sidecars:
                 names = ", ".join(os.path.basename(p) for p in sidecars)
                 message += f"\nLoad order files: {names}"
+            if sidecar_errors:
+                message += (
+                    "\nLoad order files could not be written: "
+                    + "; ".join(sidecar_errors)
+                )
             QMessageBox.information(
                 self._parent_widget, "Export Complete", message
             )

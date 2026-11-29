@@ -38,6 +38,7 @@ class ListSide:
     from_profile: bool = False  # built from an MO2 profile (exported on demand)
     loadorder: Optional[str] = None    # raw loadorder.txt text, if available
     plugins_txt: Optional[str] = None  # raw plugins.txt text, if available
+    loadorder_error: Optional[str] = None  # why a sidecar could not be read
 
 
 @dataclass
@@ -53,11 +54,16 @@ def load_side_from_file(path):
     if not isinstance(data, list):
         raise ValueError("not a modlist export (expected a JSON array)")
     name = os.path.splitext(os.path.basename(path))[0]
-    return ListSide(
-        name=name, data=data, from_profile=False,
-        loadorder=modlist_utils.load_sidecar(path, "loadorder"),
-        plugins_txt=modlist_utils.load_sidecar(path, "plugins"),
-    )
+    side = ListSide(name=name, data=data, from_profile=False)
+    # An unreadable sidecar must not reject the JSON side: only the Load order
+    # report needs it, so remember the error for that report to raise.
+    try:
+        side.loadorder = modlist_utils.load_sidecar(path, "loadorder")
+        side.plugins_txt = modlist_utils.load_sidecar(path, "plugins")
+    except OSError as e:
+        side.loadorder = side.plugins_txt = None
+        side.loadorder_error = str(e)
+    return side
 
 
 def filter_enabled(data):
@@ -157,6 +163,10 @@ def run_reports(list1, list2, report_types, dest_dir, save_exports=True,
                 )
             elif rtype == "loadorder":
                 for side in (list1, list2):
+                    if side.loadorder_error:
+                        raise ValueError(
+                            f"{side.name}: could not read load order: "
+                            f"{side.loadorder_error}")
                     if side.loadorder is None:
                         raise ValueError(f"{side.name}: no load order data")
                 active = [
