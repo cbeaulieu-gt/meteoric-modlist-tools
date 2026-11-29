@@ -20,6 +20,8 @@ VENDORED_MODULES = [
     "generate_diff.py",
     "generate_changelog.py",
     "coverage_ignore.py",
+    "loadorder_diff.py",
+    "generate_loadorder.py",
 ]
 
 

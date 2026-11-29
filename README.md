@@ -12,14 +12,18 @@ Compare Mod Organizer 2 modlists: changelogs, side-by-side diffs, and coverage r
   isolates just what moved in the list you're tracking, so your own deviations don't drown
   it out.
 
-All three work from the same input: a JSON export of an MO2 modlist, produced by the
-exporter plugin in this repo.
+- **How did the plugin load order change?** — an HTML report of plugins inserted, moved, or
+  removed, each anchored to its neighbours and tied to the mod that ships it.
+
+The first three work from one input: a JSON export of an MO2 modlist, produced by the
+exporter plugin in this repo. The load-order report also needs each list's `loadorder.txt`
+(see [Load order](#load-order--generate_loadorderpy)).
 
 ## How you'll use it
 
 Two ways: the Python scripts you run from a terminal — the terminal commands below are the
 actual entry point, not a placeholder for one — or the **Modlist Compare** MO2 plugin, which
-exports your active modlist and generates the same three reports from inside MO2 (see its
+exports your active modlist and generates the same reports from inside MO2 (see its
 [README](mo2-plugins/modlist_compare/README.md)). If you use Claude Code, two slash commands
 (`/regenerate` and `/serve-coverage`) already ship in `.claude/commands/` and wrap the scripts
 for you; see [Claude Code slash commands](#claude-code-slash-commands) below. Still planned:
@@ -63,7 +67,7 @@ open that one now to see the format without running anything.
 **1. Install the Modlist Compare plugin.** Build it with `python tools/package_plugin.py` and
 unzip the resulting `dist/modlist-compare-<version>.zip` into your MO2 installation's `plugins/`
 folder, then restart MO2 and use Tools → Modlist Compare → Export Modlist to JSON. (The same
-submenu's *Generate Reports…* entry runs the three reports below without leaving MO2 — see the
+submenu's *Generate Reports…* entry runs the reports below without leaving MO2 — see the
 [plugin README](mo2-plugins/modlist_compare/README.md).) See the
 [format specification](mo2-plugins/modlist_compare/FORMAT_SPECIFICATION.md) for what gets
 captured.
@@ -83,8 +87,10 @@ no server required:
 - [Coverage view](<examples/reports/Example List 1.0/Example List 1.1.coverage.html>) —
   what "Example List 1.0" (as target) is missing or behind on, compared against
   "Example List 1.1" (as source).
+- [Load order](<examples/reports/Example List 1.1/Example List 1.0.loadorder.html>) —
+  plugins inserted, moved, and removed between the two example lists.
 
-## The three tools
+## The tools
 
 Each tool takes two JSON modlist exports and an optional `-o/--output`. `-o` accepts either
 an explicit file path (written as-is) or a directory — pointed at a directory, the report is
@@ -147,7 +153,7 @@ no ignore file, so nothing is ignored yet. Point `-o` at `examples/reports/` ins
 
 Generates a self-contained HTML file showing both lists' full mod ordering side by side,
 aligned by matched mods and sections, with **move detection** across sections (this is the
-one tool of the three that reports moves).
+one tool that reports mod moves).
 
 ```bash
 python tools/generate_diff.py OLD.json NEW.json -o output/
@@ -169,6 +175,41 @@ dropdowns hide by checkbox. Categories are MO2 category IDs (the export carries 
 for blank. Pass `--categories <instance>/categories.dat` (MO2's ID→name map) to show names instead
 and add a **Hide categories** text box; the plugin finds that file itself. A mod's group is the separator above it, so hiding a major band hides only mods directly
 under it. Sections left empty collapse while any filter is active.
+
+### Load order — `generate_loadorder.py`
+
+Compares the **plugin** load order of two lists (the mod diff above says nothing about plugin
+order, which decides conflict winners). Each list needs a `loadorder.txt` sidecar next to its
+JSON, named after it: `My List 1.0.json` → `My List 1.0.loadorder.txt`. Get it by copying
+`loadorder.txt` from the MO2 profile folder, or let the plugin's export write it (see its
+[README](mo2-plugins/modlist_compare/README.md)). An optional `My List 1.0.plugins.txt` (the
+profile's `plugins.txt`, `*` = active) enables the **Active only** filter; the filter is
+disabled unless both lists have a `plugins.txt`.
+
+```bash
+python tools/generate_loadorder.py OLD.json NEW.json -o output/
+```
+
+**Arguments:** `old_list`, `new_list` (positional) · `-o/--output`
+(auto-names `<dir>/<new_list>/<old_list>.loadorder.html`) · `--min-confidence` · `--context`
+(unchanged plugins kept around each change, default 2).
+
+Each plugin is **inserted** (new only), **removed** (old only), **moved**, or unchanged. *Moved*
+means outside the longest common subsequence of the two orders, so an insertion that merely
+shifts every later index does not flag them. A plugin file rename reads as one removal plus one
+insertion, both showing the same owning mod. Every row names the mod that ships the plugin
+(matched across lists, so a renamed mod keeps its identity), its section, and its version change. When several mods ship the same plugin, the last enabled one
+in export order owns it (disabled mods never win; if all are disabled, the last of them is shown).
+
+Two views, switchable in the page: **merged** (new order, removed plugins as ghost rows) and
+**side by side** (old | new). **Filters** act on both: change-type chips with counts, section,
+mod, plugin type (`.esm` / `.esp` / `.esl`), active only, context rows, and a text search;
+unchanged runs fold into "… N unchanged plugins …". Context rows only apply when browsing
+changes: once a search, section, mod, type, or active filter is set (or every change chip is off),
+unchanged plugins show exactly when they match the filters.
+
+A missing `.loadorder.txt` makes the CLI exit `1` naming the file; `regenerate.py` skips that
+report with a warning; the [GitHub Action](#github-action) skips `loadorder.html`.
 
 ## Coverage states
 
@@ -252,19 +293,21 @@ only prints a plan — nothing is written) against the sample reports:
 python tools/regenerate.py "Example List 1.1" --lists examples/lists --output examples/reports --dry-run
 ```
 
+Load-order reports are included when both lists' `.loadorder.txt` sidecars sit in `--lists`.
+
 It reparses each existing report's filename back into the arguments that produced it, so it
 only recreates combinations that already exist — it won't invent a new report pairing.
 Reports run in a rolling parallel pool (`-j/--jobs` to cap it, `-j 1` for sequential).
 
 ## GitHub Action
 
-Modlist repos can run the three generators automatically: commit a new export to `lists/`
+Modlist repos can run the report generators automatically: commit a new export to `lists/`
 and a pull request appears with the reports and a `CHANGELOG.md` entry skeleton.
 
 ```
 <your modlist repo>/
 ├── lists/                  # one modlist, one export per release (see naming below)
-├── changelog/v<ver>/       # written by the action: changelog.md, diff.html, coverage.html
+├── changelog/v<ver>/       # written by the action: changelog.md, diff.html, coverage.html, loadorder.html (if load-order sidecars exist)
 ├── loadorder/v<ver>/       # optional, maintained by hand; linked from the entry when present
 └── CHANGELOG.md            # "## Contents" list + one "## Version X.Y.Z" section per release
 ```
@@ -320,7 +363,9 @@ write** and tick **Allow GitHub Actions to create and approve pull requests**, o
 fails with 403. The branch push uses the credentials `actions/checkout` persisted, so keep its
 `persist-credentials` at the default.
 
-**The PR** (branch `modlist-reports/v<ver>`) adds the three reports and a `## Version <ver>`
+**The PR** (branch `modlist-reports/v<ver>`) adds the three reports — plus `loadorder.html`,
+linked from the entry, when both releases have a `.loadorder.txt` sidecar in `lists/`
+(e.g. `Meteoric 0.1.0.loadorder.txt`; otherwise it is skipped with a log line) — and a `## Version <ver>`
 section with the Added/Removed/Updated counts, links to the reports, and two `<!-- TODO -->`
 markers — the save-safety call and the highlight prose are yours to write before merging.
 
@@ -369,7 +414,7 @@ stricter, lower it to catch a rename the default missed.
 ## Testing
 
 ```bash
-cd tools && python -m unittest test_modlist_utils test_generate_coverage test_generate_diff test_generate_changelog test_coverage_ignore test_coverage_server test_regenerate test_examples test_package_plugin test_nexus_description test_release_reports -v
+cd tools && python -m unittest test_modlist_utils test_generate_coverage test_generate_diff test_generate_changelog test_coverage_ignore test_coverage_server test_regenerate test_examples test_package_plugin test_nexus_description test_release_reports test_loadorder_diff test_generate_loadorder -v
 ```
 
 The example lists under `examples/` double as this suite's fixtures — `test_examples.py`

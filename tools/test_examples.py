@@ -6,6 +6,7 @@ import json
 import os
 import unittest
 
+from loadorder_diff import attach_owners, diff_load_order, parse_loadorder
 from modlist_utils import (
     extract_mods,
     get_separator_order,
@@ -139,6 +140,36 @@ class ExampleListCaseCoverageTests(unittest.TestCase):
             pairs.get(name_key("Skyrim Landscape Overhaul")),
             name_key("Landscape Fixes For Grass Mods"),
         )
+
+
+class ExampleLoadOrderTests(unittest.TestCase):
+    """The loadorder sidecars must keep showing an inserted, a moved and a
+    removed plugin, and every plugin but the base masters must have an owner."""
+
+    @classmethod
+    def setUpClass(cls):
+        def read(version):
+            path = os.path.join(EXAMPLES, f"Example List {version}.loadorder.txt")
+            with open(path, "r", encoding="utf-8") as f:
+                return parse_loadorder(f.read())
+
+        cls.rows = diff_load_order(read("1.0"), read("1.1"))
+        cls.by_status = {}
+        for row in cls.rows:
+            cls.by_status.setdefault(row.status, []).append(row.name)
+
+    def test_loadorder_example_has_insert_move_and_remove(self):
+        self.assertEqual(self.by_status.get("moved"), ["SkyUI_SE.esp"])
+        self.assertEqual(self.by_status.get("removed"), ["OldMenu.esp"])
+        self.assertEqual(
+            self.by_status.get("inserted"),
+            ["WetandCold - Ashes.esp", "DearDiary.esp", "SkyIdles.esp"],
+        )
+
+    def test_loadorder_example_owners_resolve(self):
+        attach_owners(self.rows, _load(OLD_PATH), _load(NEW_PATH))
+        unowned = {r.name for r in self.rows if r.owner.mod is None}
+        self.assertEqual(unowned, {"Skyrim.esm", "Update.esm"})
 
 
 if __name__ == "__main__":

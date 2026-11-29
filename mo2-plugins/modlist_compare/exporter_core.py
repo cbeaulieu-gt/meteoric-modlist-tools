@@ -174,6 +174,45 @@ def export_modlist(organizer):
     return modlist_data
 
 
+def export_loadorder_sidecars(profile_folder, json_path, errors=None):
+    """Copy the profile's loadorder.txt (and plugins.txt) next to json_path.
+
+    Files are copied byte-for-byte to ``sidecar_path(json_path, kind)``.
+    A profile without loadorder.txt writes nothing; plugins.txt is optional.
+    Returns the written paths.
+
+    With ``errors`` (a list), an OSError on one copy is appended to it as text
+    and the remaining copies still run, so paths already written are not lost;
+    without it the first OSError propagates.
+
+    Existing sidecars are never deleted when the profile lacks the matching
+    source file. In particular, if loadorder.txt exists but plugins.txt does
+    not, an old ``<list>.plugins.txt`` stays beside the fresh loadorder
+    sidecar, and the report's Active-only filter would use that stale
+    activation data.
+    """
+    import shutil
+    from ._vendor.modlist_utils import sidecar_path
+
+    written = []
+    for filename, kind in (("loadorder.txt", "loadorder"), ("plugins.txt", "plugins")):
+        src = os.path.join(profile_folder, filename)
+        if not os.path.isfile(src):
+            if kind == "loadorder":
+                return []
+            continue
+        dest = sidecar_path(json_path, kind)
+        try:
+            shutil.copyfile(src, dest)
+        except OSError as e:
+            if errors is None:
+                raise
+            errors.append(f"{filename}: {e}")
+            continue
+        written.append(dest)
+    return written
+
+
 def parse_modlist_txt(text):
     """Parse modlist.txt into (name, enabled) pairs, file order.
 

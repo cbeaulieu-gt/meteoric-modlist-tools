@@ -3,7 +3,8 @@ r"""Generate the per-release reports for a modlist repo and stub its CHANGELOG e
 
 Finds the two newest versioned exports in ``lists/`` (version = the trailing
 ``1.6.0``-style token before ``.json``; the rest of the name is ignored), writes
-``changelog/v<ver>/{changelog.md,diff.html,coverage.html}`` under the repo root,
+``changelog/v<ver>/{changelog.md,diff.html,coverage.html}`` under the repo root
+(plus ``loadorder.html`` when both lists have a ``.loadorder.txt`` sidecar),
 and inserts a ``## Version <ver>`` skeleton into ``CHANGELOG.md`` with TODO
 markers for the human-written parts. Idempotent: an existing ``changelog/v<ver>/``
 means nothing to do unless ``--force``; an existing ``## Version <ver>`` section is
@@ -25,7 +26,9 @@ import sys
 import generate_changelog
 import generate_coverage
 import generate_diff
-from modlist_utils import load_modlist
+import generate_loadorder
+from loadorder_diff import parse_active, parse_loadorder
+from modlist_utils import load_modlist, load_sidecar
 
 VERSION_RE = re.compile(r"v?(\d+(?:\.\d+)*)$")
 
@@ -74,7 +77,7 @@ def find_pair(lists_dir):
     return old_path, new_path, new_label
 
 
-REPORT_NAMES = ("changelog.md", "diff.html", "coverage.html")
+REPORT_NAMES = ("changelog.md", "diff.html", "coverage.html", "loadorder.html")
 
 
 def _stem(path):
@@ -86,9 +89,31 @@ def _write(path, text):
         f.write(text)
 
 
+def _loadorder_report(old_path, new_path, old_data, new_data,
+                      old_name, new_name, min_confidence):
+    """Render loadorder.html, or None (with a printed notice) when either list
+    has no ``.loadorder.txt`` sidecar. ``.plugins.txt`` is optional."""
+    sides = []
+    for path, name in ((old_path, old_name), (new_path, new_name)):
+        order_text = load_sidecar(path, "loadorder")
+        if order_text is None:
+            print(f"Skipping loadorder.html: no load order for {name}")
+            return None
+        plugins_text = load_sidecar(path, "plugins")
+        sides.append((parse_loadorder(order_text),
+                      parse_active(plugins_text) if plugins_text is not None else None))
+    (old_order, old_active), (new_order, new_active) = sides
+    return generate_loadorder.generate(
+        old_data, new_data, old_name, new_name, old_order, new_order,
+        old_active=old_active, new_active=new_active,
+        min_confidence=min_confidence)
+
+
 def generate_reports(old_path, new_path, out_dir, min_confidence=0.80):
     """Write changelog.md, diff.html and coverage.html for old -> new into
-    ``out_dir`` and return ``{filename: text}``.
+    ``out_dir`` and return ``{filename: text}``. ``loadorder.html`` is added
+    only when both lists have a ``.loadorder.txt`` sidecar; otherwise it is
+    skipped with a message.
 
     Coverage runs with the old list as source and the new as target: what the
     new release dropped or is behind on relative to the previous one. Any
@@ -105,9 +130,30 @@ def generate_reports(old_path, new_path, out_dir, min_confidence=0.80):
         "coverage.html": generate_coverage.generate(
             old_data, new_data, old_name, new_name, min_confidence=min_confidence),
     }
+    # The load-order report is optional: any failure skips it rather than
+    # aborting the three required reports.
+    try:
+        loadorder = _loadorder_report(old_path, new_path, old_data, new_data,
+                                      old_name, new_name, min_confidence)
+    except Exception as e:
+        print(f"Skipping loadorder.html: {e}")
+        loadorder = None
+    if loadorder is not None:
+        texts["loadorder.html"] = loadorder
     os.makedirs(out_dir, exist_ok=True)
     for name in REPORT_NAMES:
-        _write(os.path.join(out_dir, name), texts[name])
+        path = os.path.join(out_dir, name)
+        try:
+            if name in texts:
+                _write(path, texts[name])
+            elif os.path.exists(path):
+                os.remove(path)  # stale copy from an earlier --force run
+        except OSError as e:
+            if name != "loadorder.html":
+                raise
+            # Optional report: a locked/read-only file must not abort the run.
+            print(f"Skipping loadorder.html: {e}")
+            texts.pop(name, None)
     return texts
 
 
@@ -130,12 +176,15 @@ def anchor(version):
     return "version-" + version.replace(".", "")
 
 
-def render_entry(version, counts, pages_url, has_loadorder):
+def render_entry(version, counts, pages_url, has_loadorder,
+                 has_loadorder_report=False):
     """Render the ``## Version <version>`` skeleton for CHANGELOG.md.
 
     ``.md`` and folder links are repo-relative; ``.html`` links go through
     ``pages_url`` (GitHub doesn't render HTML in the repo browser) unless it
-    is empty, in which case they are relative too.
+    is empty, in which case they are relative too. ``has_loadorder_report``
+    (a generated ``loadorder.html``) is distinct from ``has_loadorder`` (the
+    hand-maintained ``loadorder/v<ver>/`` folder).
     """
     base = pages_url.rstrip("/") + "/" if pages_url else ""
     folder = f"changelog/v{version}"
@@ -156,6 +205,9 @@ def render_entry(version, counts, pages_url, has_loadorder):
         f"- [Diff report]({base}{folder}/diff.html) — full modlist diff",
         f"- [Coverage report]({base}{folder}/coverage.html) — coverage details",
     ]
+    if has_loadorder_report:
+        lines.append(
+            f"- [Load order diff]({base}{folder}/loadorder.html) — plugin load-order changes")
     if has_loadorder:
         lines.append(
             f"- [Load order](loadorder/v{version}/) — load order, modlist, "
@@ -205,6 +257,25 @@ def insert_entry(text, version, entry):
     return "\n".join(lines) + "\n"
 
 
+def drop_loadorder_link(text, version):
+    """Return ``text`` without the generated ``Load order diff`` bullet in the
+    ``## Version <version>`` section. Only the exact line ``render_entry``
+    emits is removed; hand-edited text and other versions are untouched."""
+    bullet = re.compile(
+        r"^- \[Load order diff\]\([^)\s]*changelog/v%s/loadorder\.html\)"
+        r" — plugin load-order changes$" % re.escape(version))
+    lines = text.split("\n")
+    start = next((i for i, l in enumerate(lines)
+                  if re.match(rf"^## Version {re.escape(version)}\s*$", l)), None)
+    if start is None:
+        return text
+    end = next((i for i in range(start + 1, len(lines))
+                if HEADING_RE.match(lines[i])), len(lines))
+    kept = [l for i, l in enumerate(lines)
+            if not (start < i < end and bullet.match(l))]
+    return "\n".join(kept)
+
+
 def write_github_output(version):
     """Append ``version=<version>`` to $GITHUB_OUTPUT when running in Actions."""
     path = os.environ.get("GITHUB_OUTPUT")
@@ -251,7 +322,8 @@ def main(argv=None):
     print(f"Comparing {os.path.basename(old_path)} -> {os.path.basename(new_path)}")
     texts = generate_reports(old_path, new_path, out_dir, args.min_confidence)
     for name in REPORT_NAMES:
-        print(f"Wrote {os.path.join(out_dir, name)}")
+        if name in texts:
+            print(f"Wrote {os.path.join(out_dir, name)}")
 
     changelog_path = _resolve(repo, args.changelog_file)
     existing = ""
@@ -266,10 +338,18 @@ def main(argv=None):
             existing = existing.replace("\r\n", "\n")
     has_loadorder = os.path.isdir(os.path.join(repo, "loadorder", f"v{version}"))
     entry = render_entry(version, parse_counts(texts["changelog.md"]),
-                         args.pages_url, has_loadorder)
+                         args.pages_url, has_loadorder,
+                         has_loadorder_report=("loadorder.html" in texts))
     updated = insert_entry(existing, version, entry)
     if updated is None:
-        print(f"{changelog_path} already has a 'Version {version}' section; left untouched")
+        # An earlier run may have linked a loadorder.html that no longer exists.
+        cleaned = (existing if "loadorder.html" in texts
+                   else drop_loadorder_link(existing, version))
+        if cleaned != existing:
+            _write(changelog_path, cleaned.replace("\n", "\r\n") if crlf else cleaned)
+            print(f"Removed the dead load-order link from 'Version {version}' in {changelog_path}")
+        else:
+            print(f"{changelog_path} already has a 'Version {version}' section; left untouched")
     else:
         _write(changelog_path, updated.replace("\n", "\r\n") if crlf else updated)
         print(f"Inserted 'Version {version}' skeleton into {changelog_path}")

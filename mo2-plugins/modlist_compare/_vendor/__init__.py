@@ -14,6 +14,8 @@ _EXPECTED = [
     "generate_diff.py",
     "generate_changelog.py",
     "coverage_ignore.py",
+    "loadorder_diff.py",
+    "generate_loadorder.py",
 ]
 
 
@@ -31,11 +33,14 @@ def _load():
         import generate_changelog
         import generate_coverage
         import generate_diff
+        import generate_loadorder
+        import loadorder_diff
         import modlist_utils
     finally:
         sys.path.remove(_HERE)
-    return modlist_utils, coverage_ignore, generate_coverage, generate_diff, generate_changelog
+    return (modlist_utils, coverage_ignore, generate_coverage, generate_diff,
+            generate_changelog, generate_loadorder, loadorder_diff)
 
 
-(modlist_utils, coverage_ignore, generate_coverage,
- generate_diff, generate_changelog) = _load()
+(modlist_utils, coverage_ignore, generate_coverage, generate_diff,
+ generate_changelog, generate_loadorder, loadorder_diff) = _load()

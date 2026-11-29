@@ -18,6 +18,9 @@ from modlist_utils import (
     name_key,
     plugin_set,
     resolve_output_path,
+    sidecar_path,
+    load_sidecar,
+    read_text_lenient,
     recover_version,
     parse_archive_identity,
     same_name,
@@ -425,6 +428,39 @@ class TestParseArchiveIdentity(unittest.TestCase):
         self.assertEqual(parse_archive_identity("", "100"), (None, None))
         self.assertEqual(parse_archive_identity("Mod-100-1-0.zip", ""),
                          (None, None))
+
+
+class SidecarTest(unittest.TestCase):
+    def test_sidecar_path_replaces_json_extension(self):
+        self.assertEqual(sidecar_path("lists/A 1.0.json", "loadorder"),
+                         "lists/A 1.0.loadorder.txt")
+        self.assertEqual(sidecar_path("lists/A 1.0.json", "plugins"),
+                         "lists/A 1.0.plugins.txt")
+
+    def test_sidecar_path_rejects_unknown_kind(self):
+        with self.assertRaises(ValueError):
+            sidecar_path("lists/A.json", "bogus")
+
+    def test_load_sidecar_missing_returns_none(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(load_sidecar(os.path.join(d, "A.json"), "loadorder"))
+
+    def test_read_text_lenient_handles_bom_and_cp1252(self):
+        with tempfile.TemporaryDirectory() as d:
+            bom = os.path.join(d, "bom.txt")
+            with open(bom, "wb") as f:
+                f.write(b"\xef\xbb\xbf" + "Caf\u00e9.esp".encode("utf-8"))
+            self.assertEqual(read_text_lenient(bom), "Caf\u00e9.esp")
+            cp = os.path.join(d, "cp.txt")
+            with open(cp, "wb") as f:
+                f.write(b"Caf\xe9.esp")
+            self.assertEqual(read_text_lenient(cp), "Caf\u00e9.esp")
+
+    def test_load_sidecar_reads_existing(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "A.loadorder.txt"), "w", encoding="utf-8") as f:
+                f.write("X.esp")
+            self.assertEqual(load_sidecar(os.path.join(d, "A.json"), "loadorder"), "X.esp")
 
 
 class PluginSetTest(unittest.TestCase):

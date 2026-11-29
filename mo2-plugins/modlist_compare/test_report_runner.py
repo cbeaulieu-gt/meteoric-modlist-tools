@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -24,7 +25,11 @@ NEW_LIST = os.path.join(EXAMPLES_LISTS, "Example List 1.1.json")
 
 
 def _side(path):
-    return report_runner.load_side_from_file(path)
+    """Load a JSON-only side: the example's sidecars are deliberately left
+    behind by copying the JSON into a temp dir first."""
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = shutil.copy(path, tmp)
+        return report_runner.load_side_from_file(copy)
 
 
 # A rendered coverage row looks like:
@@ -439,6 +444,130 @@ class TestFilterEnabled(unittest.TestCase):
 
     def test_empty(self):
         self.assertEqual(report_runner.filter_enabled([]), [])
+
+
+def _lo_side(name, loadorder, plugins_txt=None, from_profile=False):
+    data = _side(OLD_LIST).data
+    return report_runner.ListSide(
+        name, data, from_profile=from_profile,
+        loadorder=loadorder, plugins_txt=plugins_txt)
+
+
+class TestLoadOrderReport(unittest.TestCase):
+    def test_loadorder_report_written_with_expected_name(self):
+        old = _lo_side("Old", "A.esp\nB.esp\n", "*A.esp\n*B.esp\n")
+        new = _lo_side("New", "B.esp\nA.esp\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            result = report_runner.run_reports(
+                old, new, ["loadorder"], tmp, save_exports=False)
+            self.assertEqual(result.errors, [])
+            self.assertEqual(
+                [os.path.relpath(p, tmp) for p in result.written],
+                [os.path.join("New", "Old.loadorder.html")])
+            self.assertTrue(os.path.getsize(result.written[0]) > 0)
+
+    def test_empty_plugins_txt_means_empty_active_set_not_unknown(self):
+        old = _lo_side("Old", "A.esp\n", "")
+        new = _lo_side("New", "A.esp\n", "")
+        with tempfile.TemporaryDirectory() as tmp:
+            result = report_runner.run_reports(
+                old, new, ["loadorder"], tmp, save_exports=False)
+            self.assertEqual(result.errors, [])
+            with open(result.written[0], encoding="utf-8") as f:
+                html = f.read()
+        # Known (empty) activation keeps the Active-only filter enabled and
+        # marks every plugin inactive.
+        self.assertNotIn('id="f-active" disabled', html)
+        self.assertIn('data-active="0"', html)
+
+    def test_loadorder_without_data_reports_error_and_others_still_run(self):
+        old = _lo_side("Old", "A.esp\n")
+        new = _lo_side("New", None)
+        with tempfile.TemporaryDirectory() as tmp:
+            result = report_runner.run_reports(
+                old, new, ["loadorder", "changelog"], tmp, save_exports=False)
+            self.assertEqual(len(result.errors), 1)
+            self.assertIn("New: no load order data", result.errors[0])
+            self.assertTrue(result.errors[0].startswith("loadorder:"))
+            self.assertEqual(len(result.written), 1)
+            self.assertTrue(result.written[0].endswith(".changelog.md"))
+
+    def test_load_side_from_file_reads_sidecars(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "L 1.0.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(_side(OLD_LIST).data, f)
+            with open(os.path.join(tmp, "L 1.0.loadorder.txt"), "w",
+                      encoding="utf-8", newline="") as f:
+                f.write("A.esp\nB.esp\n")
+            with open(os.path.join(tmp, "L 1.0.plugins.txt"), "w",
+                      encoding="utf-8", newline="") as f:
+                f.write("*A.esp\n")
+            side = report_runner.load_side_from_file(path)
+            self.assertEqual(side.loadorder, "A.esp\nB.esp\n")
+            self.assertEqual(side.plugins_txt, "*A.esp\n")
+        bare = _side(OLD_LIST)
+        self.assertIsNone(bare.loadorder)
+        self.assertIsNone(bare.plugins_txt)
+        # The committed example ships a loadorder sidecar but no plugins.txt.
+        example = report_runner.load_side_from_file(OLD_LIST)
+        self.assertEqual(example.loadorder.splitlines()[:2], ["Skyrim.esm", "Update.esm"])
+        self.assertIsNone(example.plugins_txt)
+
+    def test_unreadable_sidecar_keeps_json_side_and_other_reports(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("Old", "New"):
+                with open(os.path.join(tmp, name + ".json"), "w",
+                          encoding="utf-8") as f:
+                    json.dump(_side(OLD_LIST).data, f)
+                with open(os.path.join(tmp, name + ".loadorder.txt"), "w",
+                          encoding="utf-8", newline="") as f:
+                    f.write("A.esp\n")
+            real = report_runner.modlist_utils.read_text_lenient
+
+            def flaky(path):
+                if "New.loadorder" in path:
+                    raise PermissionError("locked")
+                return real(path)
+
+            with mock.patch.object(
+                    report_runner.modlist_utils, "read_text_lenient", flaky):
+                old = report_runner.load_side_from_file(
+                    os.path.join(tmp, "Old.json"))
+                new = report_runner.load_side_from_file(
+                    os.path.join(tmp, "New.json"))
+            self.assertEqual(old.loadorder, "A.esp\n")
+            self.assertIsNone(old.loadorder_error)
+            self.assertIsNone(new.loadorder)
+            self.assertIn("locked", new.loadorder_error)
+            self.assertTrue(new.data)
+            out = os.path.join(tmp, "out")
+            result = report_runner.run_reports(
+                old, new, ["loadorder", "changelog"], out, save_exports=False)
+            self.assertEqual(len(result.errors), 1)
+            self.assertTrue(result.errors[0].startswith("loadorder:"))
+            self.assertIn("New: could not read load order:", result.errors[0])
+            self.assertIn("locked", result.errors[0])
+            self.assertEqual(len(result.written), 1)
+            self.assertTrue(result.written[0].endswith(".changelog.md"))
+
+    def test_save_exports_writes_sidecars_for_profile_sides(self):
+        a = _lo_side("Base", "A.esp\r\nB.esp\r\n", "*A.esp\r\n",
+                     from_profile=True)
+        b = _lo_side("Custom", "A.esp\n", None, from_profile=True)
+        c = _lo_side("FileSide", "Z.esp\n", None, from_profile=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            result = report_runner.run_reports(a, b, [], tmp, save_exports=True)
+            self.assertEqual(result.errors, [])
+            base_lo = os.path.join(tmp, "Base.loadorder.txt")
+            self.assertIn(base_lo, result.written)
+            self.assertIn(os.path.join(tmp, "Base.plugins.txt"), result.written)
+            self.assertIn(os.path.join(tmp, "Custom.loadorder.txt"), result.written)
+            self.assertFalse(os.path.exists(os.path.join(tmp, "Custom.plugins.txt")))
+            with open(base_lo, "rb") as f:
+                self.assertEqual(f.read(), b"A.esp\r\nB.esp\r\n")
+            result = report_runner.run_reports(c, b, [], tmp, save_exports=True)
+            self.assertFalse(os.path.exists(os.path.join(tmp, "FileSide.loadorder.txt")))
 
 
 if __name__ == "__main__":

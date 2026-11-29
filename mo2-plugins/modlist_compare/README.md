@@ -33,7 +33,12 @@ MO2 never imports them, and the zip leaves them out.
 ### Modlist Compare ▸ Export Modlist to JSON
 
 Asks where to save, then writes the active profile's modlist as JSON. The suggested filename
-comes from the list's first separator. This is the export the CLI tools consume.
+comes from the list's first separator. This is the export the CLI tools consume. It also copies
+the profile's `loadorder.txt` (and `plugins.txt`, if present) next to the JSON as
+`<name>.loadorder.txt` / `<name>.plugins.txt`, for the Load order report; a profile without
+`loadorder.txt` gets the JSON only. Existing sidecars are never deleted: if the profile has a
+`loadorder.txt` but no `plugins.txt`, an older `<name>.plugins.txt` stays beside the new
+`.loadorder.txt`, and the report's Active-only filter would use that stale activation data. If a sidecar copy fails, the JSON still saves and the confirmation adds a "Load order files could not be written" line.
 
 ### Modlist Compare ▸ Generate Reports…
 
@@ -50,6 +55,10 @@ Opens a dialog:
   - *Coverage* — what List 2 is missing or behind on compared to List 1 (HTML).
   - *Diff* — both lists' full ordering side by side, colour-coded (HTML).
   - *Changelog* — added / removed / updated mods, List 1 → List 2 (markdown).
+  - *Load order* — plugins inserted, moved, and removed between the two lists, tied to their
+    owning mods (HTML). Needs each side's `loadorder.txt`: read straight from the profile folder
+    for profile sides, from the `<name>.loadorder.txt` sidecar next to the JSON for file sides;
+    a side without one, or with an unreadable one, fails only this report.
   - *Rebase* — a worklist of only what changed in a base update (HTML); see
     [Rebase worklist](#rebase-worklist).
 - **Previous base** — a JSON file, used only by the Rebase report.
@@ -61,7 +70,8 @@ Opens a dialog:
   disabled, and the reports would count them as present. Ticking this drops disabled mods
   (separators are kept) from every side and from the Previous base before anything is compared.
   Because the filter is applied first, exports saved by **Save profile exports as JSON** contain
-  the filtered list too.
+  the filtered list too. (The `loadorder.txt` / `plugins.txt` sidecars saved alongside have the
+  same content as the profile's files, saved as UTF-8, and are not filtered.)
 
 **Generate** writes the files and reports what was written (a per-report failure is listed as an
 error; the other reports still run). **Open Folder** in the result dialog opens the destination.
@@ -101,7 +111,7 @@ Reports are named exactly like the CLI tools' directory mode:
 <destination>/<List 2 name>/<List 1 name>.<type>.<ext>
 ```
 
-`<type>` is `coverage`, `diff`, `changelog`, or `rebase`; the extension is `html` for all but the
+`<type>` is `coverage`, `diff`, `changelog`, `loadorder`, or `rebase`; the extension is `html` for all but the
 changelog, which is `md`. (Rebase reports are named `<List 1 name> (from <Previous base name>).rebase.html`.)
 A list's "name" is the JSON file's basename without extension, or — for a profile side — the
 profile's name — including the current profile, which earlier versions named after its first

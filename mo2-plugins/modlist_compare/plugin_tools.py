@@ -1,5 +1,6 @@
 """The two IPluginTool entries for the Modlist Compare plugin."""
 import json
+import os
 from typing import List, Optional
 
 import mobase
@@ -9,7 +10,7 @@ from PyQt6.QtWidgets import QFileDialog, QMessageBox
 from . import exporter_core
 
 SUBMENU = "Modlist Compare"
-VERSION = mobase.VersionInfo(1, 2, 0)
+VERSION = mobase.VersionInfo(1, 3, 0)
 
 
 class _BaseTool(mobase.IPluginTool):
@@ -64,11 +65,30 @@ class ExportModlistTool(_BaseTool):
             modlist_data = exporter_core.export_modlist(self._organizer)
             with open(save_path, 'w', encoding='utf-8') as f:
                 json.dump(modlist_data, f, indent=2, ensure_ascii=False)
-            QMessageBox.information(
-                self._parent_widget,
-                "Export Complete",
+            message = (
                 f"Modlist exported successfully to:\n{save_path}\n\n"
-                f"Total mods: {len(modlist_data)}",
+                f"Total mods: {len(modlist_data)}"
+            )
+            # The JSON is already written; a sidecar problem must not mask it.
+            sidecars = []
+            sidecar_errors = []
+            try:
+                sidecars = exporter_core.export_loadorder_sidecars(
+                    self._organizer.profilePath(), save_path,
+                    errors=sidecar_errors,
+                )
+            except Exception as e:
+                sidecar_errors.append(str(e))
+            if sidecars:
+                names = ", ".join(os.path.basename(p) for p in sidecars)
+                message += f"\nLoad order files: {names}"
+            if sidecar_errors:
+                message += (
+                    "\nLoad order files could not be written: "
+                    + "; ".join(sidecar_errors)
+                )
+            QMessageBox.information(
+                self._parent_widget, "Export Complete", message
             )
         except Exception as e:
             QMessageBox.critical(
